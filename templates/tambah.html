@@ -6,9 +6,8 @@
 <section class="card col transaction-voice" id="voice-entry" aria-labelledby="voice-entry-title">
   <div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-      <label id="voice-entry-title" for="deskripsi">Input suara</label><button id="voice-start" type="button" class="btn">Mulai bicara</button>
+      <h2 id="voice-entry-title">Input suara</h2><button id="voice-start" type="button" class="btn">Mulai bicara</button>
     </div>
-    <input id="deskripsi" name="deskripsi" form="form-tambah" class="in" maxlength="200" required placeholder="contoh: beli nasi goreng" value="{{ form.get('deskripsi','') }}">
     <div id="voice-feedback" class="voice-feedback" data-state="idle">
       <div class="voice-meter" aria-hidden="true"><i class="voice-dot"></i><span class="voice-wave"><i></i><i></i><i></i><i></i><i></i></span></div>
       <div class="voice-copy"><div id="voice-status" class="mute xs" role="status" aria-live="polite">Siap mendengarkan. Contoh: “makan nasi padang hari ini 10 ribu”.</div><div id="voice-transcript" class="voice-transcript xs" hidden></div></div>
@@ -23,6 +22,7 @@
 <div class="grid gm transaction-manual">
 <form id="form-tambah" method="post" class="card col transaction-form" autocomplete="off">
   <h2>Isi transaksi manual</h2>
+  <div><label for="deskripsi">Deskripsi transaksi</label><input id="deskripsi" name="deskripsi" class="in" maxlength="200" required placeholder="Contoh: beli nasi goreng" value="{{ form.get('deskripsi','') }}"></div>
   <div class="grid g2" style="gap:16px">
     <div><label for="nominal">Nominal (Rp)</label><input id="nominal" name="nominal" class="in" inputmode="numeric" data-rupiah required value="{{ form.get('nominal','') }}"></div>
     <div><label for="rekening_id">Rekening</label><select id="rekening_id" name="rekening_id" class="in" required><option value="" disabled{{ ' selected' if 'rekening_id' in form and not form.get('rekening_id') }}>Pilih rekening</option>{% for r in rekening %}<option value="{{ r.id }}"{{ ' selected' if form.get('rekening_id','')|string == r.id|string }}>{{ r.nama }}</option>{% endfor %}</select></div>
