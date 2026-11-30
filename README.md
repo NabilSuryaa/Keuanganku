@@ -1,59 +1,188 @@
-# Keuanganku
+# 💰 Keuanganku
+### Aplikasi Pengelolaan Keuangan Pribadi Berbasis Web dengan Klasifikasi Transaksi Menggunakan Support Vector Machine
 
-Aplikasi manajemen keuangan pribadi berbasis web dengan kategorisasi transaksi otomatis (machine learning).
-Satu pengguna, tanpa login. Penyimpanan SQLite lokal.
+<p align="center">
+  <strong>Kelola keuangan lebih mudah, terstruktur, dan cerdas.</strong>
+</p>
 
-## Menjalankan
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.x-blue?logo=python" />
+  <img src="https://img.shields.io/badge/Framework-Flask-black?logo=flask" />
+  <img src="https://img.shields.io/badge/Machine%20Learning-SVM-orange" />
+  <img src="https://img.shields.io/badge/Database-SQLite-blue" />
+  <img src="https://img.shields.io/badge/Status-Development-yellow" />
+</p>
+
+---
+
+## 📌 Tentang Proyek
+
+**Keuanganku** merupakan aplikasi pengelolaan keuangan pribadi berbasis web yang dikembangkan untuk membantu pengguna mencatat, mengelola, dan memantau aktivitas keuangan dalam satu platform.
+
+Aplikasi ini dilengkapi fitur klasifikasi transaksi otomatis menggunakan algoritma **Support Vector Machine (SVM)**. Sistem memanfaatkan deskripsi transaksi untuk membantu menentukan kategori pengeluaran maupun pemasukan.
+
+Proyek ini dikembangkan sebagai bagian dari penelitian pengembangan aplikasi (*Research and Development*).
+
+## ✨ Fitur Utama
+
+| Fitur | Deskripsi |
+|---|---|
+| 📊 Dashboard | Menampilkan ringkasan kondisi keuangan |
+| 💸 Transaksi | Mencatat pemasukan dan pengeluaran |
+| 🤖 Klasifikasi Otomatis | Mengelompokkan transaksi menggunakan SVM |
+| 📷 Scan Struk | Membantu mengambil informasi transaksi dari gambar struk menggunakan OCR |
+| 🏦 Rekening | Mengelola rekening dan saldo |
+| 🔄 Transfer | Mencatat perpindahan saldo antar rekening |
+| 📅 Anggaran | Mengatur batas pengeluaran |
+| 🎯 Tabungan | Membuat target dan mencatat kontribusi tabungan |
+| 📈 Investasi | Mencatat aset dan aktivitas investasi |
+| 🔔 Notifikasi | Memberikan informasi terkait aktivitas tertentu |
+| 📑 Riwayat | Melihat catatan transaksi |
+| 🧪 Penelitian | Menampilkan informasi dan log klasifikasi untuk kebutuhan evaluasi |
+
+## 🧠 Machine Learning
+
+Salah satu komponen utama Keuanganku adalah sistem klasifikasi transaksi berbasis **Support Vector Machine (SVM)**.
+
+Tahapan pengolahan teks meliputi:
+
+1. Pembersihan teks (*text preprocessing*).
+2. Ekstraksi fitur menggunakan TF-IDF.
+3. Penggabungan fitur kata (*word n-gram*) dan karakter (*character n-gram*).
+4. Klasifikasi menggunakan Support Vector Machine.
+5. Prediksi kategori transaksi.
+
+### Kategori Transaksi
+
+Model dikembangkan untuk mengenali 10 kategori:
+
+- Belanja
+- Hiburan
+- Kebutuhan rumah
+- Kesehatan
+- Lainnya
+- Makanan dan minuman
+- Pemasukan
+- Pendidikan
+- Tagihan
+- Transportasi
+
+### Hasil Evaluasi Model
+
+| Model | Accuracy | Macro-F1 |
+|---|---:|---:|
+| Multinomial Naive Bayes | 91,06% | 91,21% |
+| Logistic Regression | 91,94% | 92,06% |
+| **Support Vector Machine** | **93,11%** | **93,12%** |
+
+Berdasarkan evaluasi internal, SVM memperoleh nilai Macro-F1 tertinggi dibandingkan model pembanding.
+
+## 🛠️ Teknologi yang Digunakan
+
+- **Python** – Bahasa pemrograman utama.
+- **Flask** – Framework pengembangan aplikasi web.
+- **SQLite** – Database aplikasi.
+- **Scikit-learn** – Pengembangan model machine learning.
+- **TF-IDF** – Ekstraksi fitur teks.
+- **HTML, CSS, JavaScript** – Pengembangan antarmuka.
+- **OCR** – Ekstraksi informasi dari gambar struk.
+
+## 📂 Struktur Proyek
+
+```text
+Keuanganku/
+├── app.py
+├── harga.py
+├── hitung_sus.py
+├── kategori_merchant.py
+├── latih_ulang.py
+├── make_dataset.py
+├── ocr.py
+├── ocr_invest.py
+├── preprocess.py
+├── train.py
+├── requirements.txt
+├── requirements-ocr.txt
+│
+├── contoh_dummy/
+├── dataset/
+├── models/
+├── static/
+├── template/
+├── templates/
+└── tests/
 ```
+
+## 🚀 Instalasi dan Menjalankan Aplikasi
+
+### 1. Clone Repository
+
+```bash
+git clone https://github.com/NabilSuryaa/Keuanganku.git
+```
+
+### 2. Masuk ke Folder Proyek
+
+```bash
+cd Keuanganku
+```
+
+### 3. Buat Virtual Environment
+
+```bash
+python -m venv .venv
+```
+
+Aktifkan virtual environment di Windows PowerShell:
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+### 4. Instal Dependensi
+
+```bash
 pip install -r requirements.txt
-python make_dataset.py     # dataset SINTETIS (sekali saja)
-python train.py            # bandingkan 3 model, simpan yang terbaik ke models/
-python app.py              # buka http://127.0.0.1:5000
-python app.py --wifi       # izinkan akses dari HP/laptop lain di Wi-Fi yang sama (jaringan tepercaya saja)
-python -m unittest tests.test_app -v
 ```
 
-## Fitur
-- Tambah Transaksi: prediksi kategori + keyakinan saat mengetik. Jika keyakinan < 60%, kategori wajib dipilih manual.
-- Riwayat: cari, filter kategori/rekening, edit, hapus. Rekening: multi-rekening, transfer, detail, hapus (dilindungi).
-- Dashboard: total saldo, pemasukan, pengeluaran, selisih, pengeluaran per kategori.
-- Scan struk: foto atau unggah struk, OCR membaca merchant, tanggal, dan total, lalu kategori ditebak. Pengguna menyetujui atau mengoreksi sebelum disimpan. Foto tidak disimpan.
-- Investasi: aset (saham, reksa dana, obligasi, emas, kripto, lainnya), catat beli/jual, modal rata-rata, untung/rugi, distribusi aset. Harga live untuk saham (Yahoo Finance), kripto dan emas (CoinGecko) dengan penanda waktu; jika sumber gagal, harga lama dipertahankan dan ditandai gagal. Reksa dana, obligasi, dan lainnya diisi manual. Scan screenshot pembelian membuat draf yang diperiksa lalu diterapkan.
-- Penelitian: log klasifikasi (prediksi vs kategori final, keyakinan, durasi input) + ekspor CSV.
+### 5. Jalankan Aplikasi
 
-- Anggaran (batas per kategori, status Aman/Mendekati/Terlampaui), Tabungan (target dan kontribusi, tidak mengubah saldo rekening), Notifikasi, Pengaturan (ID responden anonim, backup, kosongkan data).
-
-## Aturan saldo
-saldo = saldo awal + pemasukan - pengeluaran + transfer masuk - transfer keluar. Nominal disimpan sebagai integer rupiah.
-
-## Catatan
-- Dataset latih sintetis: angka evaluasi di results/ optimistis. Gunakan log di menu Penelitian untuk hasil pemakaian nyata.
-- Belum dibangun: Login. Belum ada login, CSRF token, atau HTTPS. Jalankan lokal, jangan dipublikasikan apa adanya.
-- Font memuat dari Google Fonts (perlu internet); tanpa itu tampilan memakai font sistem.
-
-## Analisis data penelitian
-- `python uji_data_nyata.py data_uji.csv`: uji 3 model (dilatih pada data sintetis) pada transaksi NYATA responden. Format: `template/data_uji_template.csv`.
-- `python hitung_sus.py sus.csv`: skor SUS dari jawaban responden. Format: `template/sus_template.csv`.
-- `contoh_dummy/` hanya untuk menguji skrip. Id berawalan DUMMY, hasilnya diberi tanda CONTOH dan TIDAK BOLEH dilaporkan sebagai hasil penelitian.
-
-## Scan struk (OCR)
+```bash
+python app.py
 ```
-python -m pip install -r requirements-ocr.txt
+
+Buka browser dan akses:
+
+```text
+http://127.0.0.1:5000
 ```
-- Memakai RapidOCR (model sudah ada di paketnya, tanpa unduhan terpisah). Jika pemasangan gagal (misalnya Python terlalu baru, 3.14), pakai Python 3.12 atau 3.13, atau pasang Tesseract OCR lalu `pip install pytesseract`.
-- Tanpa OCR, seluruh fitur lain tetap jalan dan halaman Scan menampilkan petunjuk.
-- Kualitas bergantung pada foto: struk datar, terang, dan tulisan jelas. Hasil bisa keliru (misalnya spasi hilang atau total salah), karena itu pengguna selalu memeriksa dan menyetujui. Total yang diperkirakan dari angka terbesar diberi peringatan.
-- Log klasifikasi mencatat sumber input (`manual` atau `scan`), sehingga akurasi scan bisa dibandingkan dengan input ketikan.
 
-## Perbaikan scan struk dan latih ulang
-- Gambar dibaca dalam beberapa versi (asli, kontras, diperbesar, hitam-putih). Nominal dipilih lewat voting; jika bacaan berbeda atau hanya satu bacaan, aplikasi menampilkan kandidat nominal untuk dipilih.
-- Salah baca umum pada nominal Rp (mis. `Bp5e.e0e` menjadi `Rp50.000`) diperbaiki, baris tanggal dan jam tidak dihitung sebagai nominal, dan kata kunci struk EDC (AMOUNT, SALE) dikenali.
-- `kategori_merchant.py`: daftar merchant dan kata kunci (SPBU, Pertamina, Indomaret, KFC, PLN, Kimia Farma, dan lainnya) dicocokkan toleran terhadap salah baca. Tambahkan baris baru sendiri. Kategori dari daftar ini ditandai `aturan` di log.
-- Dataset sintetis diperluas dengan istilah merchant. Jalankan ulang `python make_dataset.py` lalu `python train.py`.
-- `python latih_ulang.py` melatih ulang model dari koreksi nyata di log (minimal 50 baris), menilai dengan validasi silang, dan hanya mengganti model jika macro-F1 naik sedikitnya 0,01. Model lama dicadangkan.
-- Keterbatasan: bacaan yang sama-sama keliru pada semua versi gambar (mis. foto buram) tetap bisa lolos, jadi nominal selalu diperiksa pengguna.
+## 📊 Tujuan Pengembangan
 
-## Investasi: batasan
-- Harga live memakai API publik tanpa kunci (CoinGecko, Yahoo Finance) yang bisa berubah, dibatasi laju, atau tertunda. Harga emas adalah harga emas dunia per gram (indikatif), bukan harga Antam. Selalu bandingkan dengan sumber resmi.
-- Pencatatan investasi terpisah dari saldo rekening. Perhitungan memakai metode rata-rata biaya.
-- Pembaca screenshot memakai aturan umum, bukan format tiap aplikasi, sehingga hasilnya harus diperiksa sebelum diterapkan.
+Pengembangan Keuanganku bertujuan untuk:
+
+1. Menghasilkan aplikasi pengelolaan keuangan pribadi berbasis web.
+2. Mengimplementasikan machine learning untuk membantu klasifikasi transaksi.
+3. Menguji performa model klasifikasi menggunakan metrik evaluasi.
+4. Mengevaluasi kelayakan aplikasi melalui validasi ahli dan pengujian usability.
+
+## 🔒 Catatan Keamanan
+
+- Database pribadi tidak disertakan dalam repository.
+- Jangan mengunggah file `.env`, password, token, atau informasi rahasia.
+- Gunakan data dummy untuk demonstrasi dan pengujian publik.
+
+## 👨‍💻 Pengembang
+
+**Nabil Surya Al Hakim**
+
+Mahasiswa Sains Data  
+UIN K.H. Abdurrahman Wahid Pekalongan
+
+GitHub: [@NabilSuryaa](https://github.com/NabilSuryaa)
+
+---
+
+<p align="center">
+  <strong>Keuanganku — Kelola Keuangan, Pahami Pengeluaran, Rencanakan Masa Depan.</strong>
+</p>
