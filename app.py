@@ -1,10 +1,11 @@
 """Keuanganku: aplikasi manajemen keuangan pribadi dengan kategorisasi transaksi otomatis (ML)."""
-import csv, io, json, os, re, sqlite3
-from datetime import date, datetime
+import calendar, csv, io, json, math, os, re, sqlite3
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import joblib
 from flask import Flask, Response, abort, flash, g, jsonify, redirect, render_template, request, url_for
+from werkzeug.datastructures import MultiDict
 
 import io, base64
 try:
@@ -95,10 +96,209 @@ def now(): return datetime.now().isoformat(timespec="seconds")
 def rupiah_int(s): d = re.sub(r"\D", "", str(s or "")); return int(d) if d else 0
 
 
+_KATA_ANGKA = {
+    "nol": 0, "kosong": 0, "satu": 1, "se": 1, "dua": 2, "tiga": 3, "empat": 4,
+    "lima": 5, "enam": 6, "tujuh": 7, "delapan": 8, "sembilan": 9, "sepuluh": 10,
+    "sebelas": 11, "seratus": 100, "seribu": 1000, "sejuta": 1000000,
+    "semiliar": 1000000000,
+}
+_SKALA_ANGKA = {"ribu": 1000, "juta": 1000000, "miliar": 1000000000}
+_TOKEN_ANGKA = sorted((*_KATA_ANGKA, "belas", "puluh", "ratus", *_SKALA_ANGKA), key=len, reverse=True)
+_JUMLAH_ANGKA = re.compile(r"(?<!\w)(?:rp\s*)?(\d[\d.,]*\d|\d)\s*(rb|ribu|jt|juta|miliar|rupiah)?\b", re.I)
+_JUMLAH_KATA = re.compile(
+    r"\b((?:" + "|".join(map(re.escape, _TOKEN_ANGKA)) + r")(?:[\s-]+(?:" +
+    "|".join(map(re.escape, _TOKEN_ANGKA)) + r"))*)\s+(ribu|juta|miliar|rupiah)\b",
+    re.I,
+)
+
+
+def _angka_terbilang(teks):
+    total = bagian = 0
+    for kata in re.sub(r"-+", " ", teks.lower()).split():
+        if kata in _KATA_ANGKA:
+            bagian += _KATA_ANGKA[kata]
+        elif kata == "belas":
+            bagian = max(bagian, 1) + 10
+        elif kata == "puluh":
+            bagian = max(bagian, 1) * 10
+        elif kata == "ratus":
+            bagian = max(bagian, 1) * 100
+        elif kata in _SKALA_ANGKA:
+            total += max(bagian, 1) * _SKALA_ANGKA[kata]
+            bagian = 0
+    return total + bagian
+
+
+def _nominal_ucapan(teks, skala):
+    if skala in ("rb", "ribu", "jt", "juta", "miliar"):
+        pengali = {"rb": 1000, "ribu": 1000, "jt": 1000000, "juta": 1000000, "miliar": 1000000000}[skala]
+    else:
+        pengali = 1
+    angka = teks.replace(" ", "")
+    if "," in angka and "." in angka:
+        angka = angka.replace(".", "").replace(",", ".") if angka.rfind(",") > angka.rfind(".") else angka.replace(",", "")
+    elif "," in angka or "." in angka:
+        pemisah = "," if "," in angka else "."
+        bagian = angka.split(pemisah)
+        if len(bagian) > 2 or (len(bagian[-1]) == 3 and not skala):
+            angka = "".join(bagian)
+        else:
+            angka = angka.replace(pemisah, ".")
+    try:
+        return int(round(float(angka) * pengali))
+    except ValueError:
+        return 0
+
+
+def parse_ucapan_transaksi(teks, tanggal_lokal=None):
+    """Ubah ucapan sederhana menjadi draf; transaksi tetap harus ditinjau sebelum disimpan."""
+    ucapan = re.sub(r"\s+", " ", str(teks or "").strip().lower())
+    if not ucapan:
+        return None, "Ucapan belum terbaca. Coba bicara lagi."
+
+    hari_ini = valid_date(tanggal_lokal) or date.today().isoformat()
+    tanggal = date.fromisoformat(hari_ini)
+    m_tanggal = re.search(r"\b(kemarin\s+lusa|hari\s+ini|kemarin|lusa)\b", ucapan)
+    if m_tanggal:
+        tanggal = tanggal + timedelta(days={"kemarin lusa": -2, "kemarin": -1, "lusa": 2}.get(m_tanggal.group(1), 0))
+        ucapan = ucapan[:m_tanggal.start()] + " " + ucapan[m_tanggal.end():]
+
+    nominal = 0
+    m_jumlah = _JUMLAH_ANGKA.search(ucapan)
+    if m_jumlah:
+        nominal = _nominal_ucapan(m_jumlah.group(1), (m_jumlah.group(2) or "").lower())
+        ucapan = ucapan[:m_jumlah.start()] + " " + ucapan[m_jumlah.end():]
+    else:
+        m_jumlah = _JUMLAH_KATA.search(ucapan)
+        if m_jumlah:
+            nominal = _angka_terbilang(m_jumlah.group(1) + " " + m_jumlah.group(2).lower())
+            ucapan = ucapan[:m_jumlah.start()] + " " + ucapan[m_jumlah.end():]
+
+    if nominal <= 0:
+        return None, "Nominal belum terbaca. Ucapkan, misalnya, “10 ribu” atau “sepuluh ribu”."
+
+    jenis = "otomatis"
+    if re.search(r"\b(pemasukan|gaji|gajian|uang masuk|menerima)\b", ucapan):
+        jenis = "pemasukan"
+    elif re.search(r"\b(pengeluaran|uang keluar)\b", ucapan):
+        jenis = "pengeluaran"
+    deskripsi = re.sub(
+        r"\b(?:pemasukan|pengeluaran|uang masuk|uang keluar|catat(?:kan)?|transaksi|"
+        r"hari ini|kemarin lusa|kemarin|lusa|rp|rupiah)\b",
+        " ",
+        ucapan,
+    )
+    deskripsi = re.sub(r"\s+", " ", deskripsi).strip(" ,.-")
+    if not deskripsi:
+        return None, "Deskripsi belum terbaca. Sebutkan transaksi, misalnya “makan nasi padang”."
+    return dict(deskripsi=deskripsi[:200], nominal=nominal, tanggal=tanggal.isoformat(), jenis=jenis), None
+
+
+def _alias_rekening(nama):
+    nama = re.sub(r"[^a-z0-9]+", " ", str(nama).lower()).strip()
+    if not nama:
+        return []
+    kata = nama.split()
+    alias = {nama: 2}
+    if kata[0] in ("bank", "rekening") and len(kata) > 1:
+        nama_pendek = " ".join(kata[1:])
+        alias[nama_pendek] = max(alias.get(nama_pendek, 0), 1)
+        kata = kata[1:]
+    if len(kata) > 1 and len(kata[0]) > 1:
+        alias[kata[0]] = max(alias.get(kata[0], 0), 1)
+    return list(alias.items())
+
+
+def _hapus_alias_rekening(teks, alias):
+    if not alias:
+        return teks
+    pola = r"\b(?:pakai|pake|gunakan|menggunakan|lewat|via|dengan|rekening|dari)(?:\s+rekening)?\s+" + re.escape(alias) + r"\b"
+    return re.sub(r"\s+", " ", re.sub(pola, " ", teks, flags=re.IGNORECASE)).strip(" ,.-")
+
+
+def cari_rekening_ucapan(teks, daftar_rekening):
+    ucapan = " " + re.sub(r"[^a-z0-9]+", " ", str(teks or "").lower()).strip() + " "
+    pemicu = re.compile(r"\b(?:pakai|pake|gunakan|menggunakan|lewat|via|dengan|rekening|dari)(?:\s+rekening)?$")
+    skor_per_rekening = {}
+    for rekening in daftar_rekening:
+        for variasi, tingkat in _alias_rekening(rekening["nama"]):
+            pola = re.compile(r"(?<!\w)" + re.escape(variasi) + r"(?!\w)")
+            for cocok in pola.finditer(ucapan):
+                if not pemicu.search(ucapan[:cocok.start()].rstrip()):
+                    continue
+                skor = tingkat * 1000 + len(variasi.split()) * 100 + len(variasi)
+                sebelumnya = skor_per_rekening.get(rekening["id"])
+                if sebelumnya is None or skor > sebelumnya[0]:
+                    skor_per_rekening[rekening["id"]] = (skor, rekening, variasi)
+
+    if not skor_per_rekening:
+        return None, [], None
+    skor_tertinggi = max(skor for skor, _, _ in skor_per_rekening.values())
+    teratas = [cocok for cocok in skor_per_rekening.values() if cocok[0] == skor_tertinggi]
+    if len(teratas) == 1:
+        _, rekening, alias = teratas[0]
+        return rekening, [], alias
+    alias_cocok = {alias for _, _, alias in teratas}
+    return None, [rekening["nama"] for _, rekening, _ in teratas], next(iter(alias_cocok)) if len(alias_cocok) == 1 else None
+
+
+def cari_rekening_struk(lines, daftar_rekening):
+    """Pilih rekening hanya jika baris struk menyebutnya dalam konteks pembayaran."""
+    penanda_bayar = re.compile(r"\b(?:metode\s+pembayaran|pembayaran|payment|dibayar|debit|kredit|kartu|transfer|qris|tunai|cash)\b", re.I)
+    skor_per_rekening = {}
+    for line in lines:
+        if not penanda_bayar.search(line):
+            continue
+        teks = " " + re.sub(r"[^a-z0-9]+", " ", line.lower()).strip() + " "
+        for rekening in daftar_rekening:
+            for alias, tingkat in _alias_rekening(rekening["nama"]):
+                if re.search(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", teks):
+                    skor = tingkat * 1000 + len(alias.split()) * 100 + len(alias)
+                    lama = skor_per_rekening.get(rekening["id"])
+                    if lama is None or skor > lama[0]:
+                        skor_per_rekening[rekening["id"]] = (skor, rekening)
+    if not skor_per_rekening:
+        return None
+    skor_tertinggi = max(skor for skor, _ in skor_per_rekening.values())
+    teratas = [rekening for skor, rekening in skor_per_rekening.values() if skor == skor_tertinggi]
+    return teratas[0] if len(teratas) == 1 else None
+
+
 @app.template_filter("rp")
 def rp(v):
     v = int(round(v or 0))
     return ("− " if v < 0 else "") + "Rp " + f"{abs(v):,}".replace(",", ".")
+
+
+def _format_axis_amount(value):
+    value = int(round(value))
+    if value >= 1_000_000_000:
+        divisor, suffix = 1_000_000_000, "M"
+    elif value >= 1_000_000:
+        divisor, suffix = 1_000_000, "jt"
+    elif value >= 1_000:
+        divisor, suffix = 1_000, "rb"
+    else:
+        return str(value)
+    amount = f"{value / divisor:.1f}".rstrip("0").rstrip(".").replace(".", ",")
+    return f"{amount} {suffix}"
+
+
+def _nice_axis(maximum):
+    if maximum <= 0:
+        return 1, [{"label": "0", "pos": 100}]
+    if maximum <= 4:
+        return 4, [{"label": str(4 - index), "pos": index * 25} for index in range(5)]
+    rough_step = maximum / 4
+    magnitude = 10 ** math.floor(math.log10(rough_step))
+    scaled_step = rough_step / magnitude
+    step = next(candidate for candidate in (1, 2, 2.5, 5, 10) if candidate >= scaled_step) * magnitude
+    axis_maximum = int(step * 4)
+    ticks = [
+        {"label": _format_axis_amount(axis_maximum - step * index), "pos": index * 25}
+        for index in range(5)
+    ]
+    return axis_maximum, ticks
 
 
 def valid_date(s):
@@ -126,15 +326,53 @@ def inject():
 def dashboard():
     d = db()
     bulan = request.args.get("bulan", "")
-    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", bulan): bulan = date.today().strftime("%Y-%m")
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", bulan):
+        bulan = date.today().strftime("%Y-%m")
+    try:
+        periode = date.fromisoformat(bulan + "-01")
+    except ValueError:
+        bulan = date.today().strftime("%Y-%m")
+        periode = date.fromisoformat(bulan + "-01")
     q = lambda sql, *a: d.execute(sql, a).fetchone()[0] or 0
     masuk = q("SELECT SUM(nominal) FROM transaksi WHERE jenis='pemasukan' AND substr(tanggal,1,7)=?", bulan)
     keluar = q("SELECT SUM(nominal) FROM transaksi WHERE jenis='pengeluaran' AND substr(tanggal,1,7)=?", bulan)
     kat = d.execute("SELECT kategori, SUM(nominal) total FROM transaksi WHERE jenis='pengeluaran' AND substr(tanggal,1,7)=? GROUP BY kategori ORDER BY total DESC", (bulan,)).fetchall()
     recent = d.execute("SELECT t.*, r.nama rekening FROM transaksi t JOIN rekening r ON r.id=t.rekening_id ORDER BY tanggal DESC, t.id DESC LIMIT 5").fetchall()
     bulan_list = sorted({r[0] for r in d.execute("SELECT DISTINCT substr(tanggal,1,7) FROM transaksi")} | {date.today().strftime("%Y-%m")}, reverse=True)
+
+    nama_bulan = ("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
+    nama_bulan_lengkap = ("Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember")
+    bulan_grafik = []
+    for offset in range(5, -1, -1):
+        indeks_bulan = (periode.year - 1) * 12 + periode.month - 1 - offset
+        if indeks_bulan >= 0:
+            tahun, indeks_dalam_tahun = divmod(indeks_bulan, 12)
+            bulan_grafik.append((f"{tahun + 1:04d}-{indeks_dalam_tahun + 1:02d}", tahun + 1, indeks_dalam_tahun))
+    hasil_grafik = d.execute(
+        "SELECT substr(tanggal,1,7) bulan,jenis,SUM(nominal) total FROM transaksi "
+        "WHERE substr(tanggal,1,7) IN (" + ",".join("?" for _ in bulan_grafik) + ") GROUP BY bulan,jenis",
+        [item[0] for item in bulan_grafik],
+    ).fetchall()
+    nilai_grafik = {item[0]: {"masuk": 0, "keluar": 0} for item in bulan_grafik}
+    for row in hasil_grafik:
+        nilai_grafik[row["bulan"]]["masuk" if row["jenis"] == "pemasukan" else "keluar"] = row["total"]
+    nilai_maks_grafik = max((max(nilai.values()) for nilai in nilai_grafik.values()), default=0)
+    batas_grafik, trend_ticks = _nice_axis(nilai_maks_grafik)
+    tren = []
+    for indeks, (kunci_bulan, tahun, indeks_bulan) in enumerate(bulan_grafik):
+        nilai = nilai_grafik[kunci_bulan]
+        tren.append({
+            "bulan": kunci_bulan,
+            "label": nama_bulan[indeks_bulan],
+            "nama": nama_bulan_lengkap[indeks_bulan],
+            "tahun": tahun if indeks == 0 or indeks_bulan == 0 else "",
+            "masuk": nilai["masuk"],
+            "keluar": nilai["keluar"],
+            "tinggi_masuk": max(4, round(nilai["masuk"] * 100 / batas_grafik)) if nilai["masuk"] else 0,
+            "tinggi_keluar": max(4, round(nilai["keluar"] * 100 / batas_grafik)) if nilai["keluar"] else 0,
+        })
     total = sum(a["saldo"] for a in accounts())
-    return render_template("dashboard.html", bulan=bulan, bulan_list=bulan_list, masuk=masuk, keluar=keluar, total=total, kat=kat, recent=recent, maxk=(kat[0]["total"] if kat else 1))
+    return render_template("dashboard.html", bulan=bulan, bulan_list=bulan_list, masuk=masuk, keluar=keluar, total=total, kat=kat, recent=recent, maxk=(kat[0]["total"] if kat else 1), tren=tren, trend_ticks=trend_ticks, ada_tren=bool(hasil_grafik))
 
 
 # ---------------- Transaksi ----------------
@@ -144,6 +382,30 @@ def api_prediksi():
     if not teks: return jsonify(error="Deskripsi kosong"), 400
     kat, conf, top = predict(teks)
     return jsonify(kategori=kat, keyakinan=round(conf, 4), top=[{"kategori": k, "keyakinan": round(p, 4)} for k, p in top], rendah=conf < CONF_MIN)
+
+
+@app.post("/api/voice-parse")
+def api_voice_parse():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not isinstance(payload.get("teks"), str):
+        return jsonify(error="Ucapan harus dikirim sebagai teks."), 400
+    teks = payload["teks"].strip()[:500]
+    draf, err = parse_ucapan_transaksi(teks, payload.get("tanggal_lokal"))
+    if err: return jsonify(error=err), 400
+    rekening, rekening_ambigu, alias_rekening = cari_rekening_ucapan(teks, accounts())
+    if rekening:
+        deskripsi = _hapus_alias_rekening(draf["deskripsi"], alias_rekening)
+        if deskripsi: draf["deskripsi"] = deskripsi
+        draf["rekening_id"] = rekening["id"]
+        draf["rekening_nama"] = rekening["nama"]
+    elif rekening_ambigu:
+        deskripsi = _hapus_alias_rekening(draf["deskripsi"], alias_rekening)
+        if deskripsi: draf["deskripsi"] = deskripsi
+        draf["rekening_ambigu"] = True
+        draf["rekening_kandidat"] = rekening_ambigu
+    elif re.search(r"\b(?:pakai|pake|gunakan|menggunakan|lewat|via|rekening)\b", teks, re.IGNORECASE):
+        draf["rekening_tidak_ditemukan"] = True
+    return jsonify(draf)
 
 
 def baca_form(f):
@@ -185,14 +447,155 @@ def tambah():
 @app.get("/riwayat")
 def riwayat():
     q, kat, rek, page = request.args.get("q", "").strip(), request.args.get("kategori", ""), request.args.get("rekening", type=int), max(request.args.get("hal", 1, type=int), 1)
+    bulan = request.args.get("bulan", "").strip()
+    if bulan:
+        mulai, akhir = rentang_bulan(bulan)
     w, a = ["1=1"], []
     if q: w.append("t.deskripsi LIKE ?"); a.append(f"%{q}%")
     if kat in CATS: w.append("t.kategori=?"); a.append(kat)
     if rek: w.append("t.rekening_id=?"); a.append(rek)
+    if bulan: w.append("t.tanggal>=? AND t.tanggal<=?"); a.extend((mulai.isoformat(), akhir.isoformat()))
     d = db(); cond = " AND ".join(w)
     total = d.execute(f"SELECT COUNT(*) FROM transaksi t WHERE {cond}", a).fetchone()[0]
     rows = d.execute(f"SELECT t.*, r.nama rekening FROM transaksi t JOIN rekening r ON r.id=t.rekening_id WHERE {cond} ORDER BY t.tanggal DESC, t.id DESC LIMIT ? OFFSET ?", a + [PER_PAGE, (page - 1) * PER_PAGE]).fetchall()
-    return render_template("riwayat.html", rows=rows, rekening=accounts(), q=q, kat=kat, rek=rek, page=page, total=total, pages=max(-(-total // PER_PAGE), 1))
+    hari_ini = date.today()
+    return render_template(
+        "riwayat.html", rows=rows, rekening=accounts(), q=q, kat=kat, rek=rek, bulan=bulan,
+        page=page, total=total, pages=max(-(-total // PER_PAGE), 1),
+        ekspor_dari=hari_ini.replace(day=1).isoformat(), ekspor_sampai=hari_ini.isoformat(),
+    )
+
+
+def rentang_bulan(bulan):
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", bulan):
+        abort(400, description="Bulan harus berformat YYYY-MM.")
+    try:
+        mulai = date.fromisoformat(bulan + "-01")
+        akhir = date(mulai.year, mulai.month, calendar.monthrange(mulai.year, mulai.month)[1])
+    except ValueError:
+        abort(400, description="Bulan di luar rentang tanggal yang didukung.")
+    return mulai, akhir
+
+
+@app.get("/riwayat/ekspor")
+def riwayat_ekspor():
+    format_file = request.args.get("format", "csv")
+    if format_file not in ("csv", "xlsx"):
+        abort(400, description="Format ekspor harus CSV atau Excel.")
+
+    dari, sampai = request.args.get("dari", "").strip(), request.args.get("sampai", "").strip()
+    bulan = request.args.get("bulan", "").strip()
+    if dari or sampai:
+        if not dari or not sampai:
+            abort(400, description="Tanggal awal dan akhir wajib diisi bersama.")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", dari) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", sampai):
+            abort(400, description="Tanggal harus berformat YYYY-MM-DD.")
+        try:
+            mulai, akhir = date.fromisoformat(dari), date.fromisoformat(sampai)
+        except ValueError:
+            abort(400, description="Tanggal ekspor tidak valid.")
+        if mulai > akhir:
+            abort(400, description="Tanggal awal tidak boleh melewati tanggal akhir.")
+        nama_periode = f"{dari}_sampai_{sampai}"
+    else:
+        bulan = bulan or date.today().strftime("%Y-%m")
+        mulai, akhir = rentang_bulan(bulan)
+        nama_periode = bulan
+
+    d = db()
+    transaksi = d.execute(
+        "SELECT t.id,t.tanggal,t.jenis,t.nominal,t.kategori,t.deskripsi,r.nama rekening,t.sumber_input "
+        "FROM transaksi t JOIN rekening r ON r.id=t.rekening_id "
+        "WHERE t.tanggal>=? AND t.tanggal<=? ORDER BY t.tanggal,t.id",
+        (mulai.isoformat(), akhir.isoformat()),
+    ).fetchall()
+    transfer = d.execute(
+        "SELECT f.id,f.tanggal,f.nominal,f.catatan,d.nama dari_rekening,k.nama ke_rekening "
+        "FROM transfer f JOIN rekening d ON d.id=f.dari_id JOIN rekening k ON k.id=f.ke_id "
+        "WHERE f.tanggal>=? AND f.tanggal<=? ORDER BY f.tanggal,f.id",
+        (mulai.isoformat(), akhir.isoformat()),
+    ).fetchall()
+    investasi = d.execute(
+        "SELECT t.id,t.tanggal,t.tipe,t.unit,t.harga,t.biaya,t.sumber_input,a.jenis jenis_aset,a.kode,a.nama,a.satuan "
+        "FROM trx_investasi t JOIN aset a ON a.id=t.aset_id "
+        "WHERE t.tanggal>=? AND t.tanggal<=? ORDER BY t.tanggal,t.id",
+        (mulai.isoformat(), akhir.isoformat()),
+    ).fetchall()
+
+    if format_file == "csv":
+        kolom = [
+            "ID", "Tanggal", "Jenis data", "Jenis transaksi", "Deskripsi", "Nominal (Rp)",
+            "Kategori", "Rekening", "Rekening asal", "Rekening tujuan", "Jenis aset",
+            "Kode aset", "Nama aset", "Jumlah unit", "Satuan", "Harga per unit (Rp)", "Biaya (Rp)", "Sumber",
+        ]
+        keluaran = io.StringIO(newline="")
+        writer = csv.writer(keluaran)
+        writer.writerow(kolom)
+
+        def aman(nilai):
+            return "'" + nilai if isinstance(nilai, str) and nilai.startswith(("=", "+", "-", "@", "\t", "\r")) else nilai
+
+        for row in transaksi:
+            writer.writerow(aman(v) for v in (
+                row["id"], row["tanggal"], "Transaksi", row["jenis"], row["deskripsi"], row["nominal"],
+                row["kategori"], row["rekening"], "", "", "", "", "", "", "", "", "", row["sumber_input"],
+            ))
+        for row in transfer:
+            writer.writerow(aman(v) for v in (
+                row["id"], row["tanggal"], "Transfer", "Transfer", row["catatan"] or "Transfer antar rekening",
+                row["nominal"], "", "", row["dari_rekening"], row["ke_rekening"], "", "", "", "", "", "", "", "",
+            ))
+        for row in investasi:
+            writer.writerow(aman(v) for v in (
+                row["id"], row["tanggal"], "Investasi", row["tipe"], f'{row["nama"]} ({row["kode"]})', "",
+                "", "", "", "", row["jenis_aset"], row["kode"], row["nama"], row["unit"], row["satuan"],
+                row["harga"], row["biaya"], row["sumber_input"],
+            ))
+        return Response(
+            "\ufeff" + keluaran.getvalue(),
+            mimetype="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="keuanganku_{nama_periode}.csv"'},
+        )
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    buku = Workbook()
+    lembar = {
+        "Transaksi": (
+            ["ID", "Tanggal", "Jenis", "Nominal (Rp)", "Kategori", "Deskripsi", "Rekening", "Sumber"],
+            [[r["id"], r["tanggal"], r["jenis"], r["nominal"], r["kategori"], r["deskripsi"], r["rekening"], r["sumber_input"]] for r in transaksi],
+        ),
+        "Transfer": (
+            ["ID", "Tanggal", "Nominal (Rp)", "Rekening asal", "Rekening tujuan", "Catatan"],
+            [[r["id"], r["tanggal"], r["nominal"], r["dari_rekening"], r["ke_rekening"], r["catatan"]] for r in transfer],
+        ),
+        "Investasi": (
+            ["ID", "Tanggal", "Jenis transaksi", "Jenis aset", "Kode", "Nama", "Jumlah unit", "Satuan", "Harga per unit (Rp)", "Biaya (Rp)", "Sumber"],
+            [[r["id"], r["tanggal"], r["tipe"], r["jenis_aset"], r["kode"], r["nama"], r["unit"], r["satuan"], r["harga"], r["biaya"], r["sumber_input"]] for r in investasi],
+        ),
+    }
+    buku.remove(buku.active)
+    for nama, (header, rows) in lembar.items():
+        sheet = buku.create_sheet(nama)
+        sheet.append(header)
+        for cell in sheet[1]:
+            cell.font = Font(bold=True)
+        for row in rows:
+            sheet.append([("'" + v) if isinstance(v, str) and v.startswith(("=", "+", "-", "@", "\t", "\r")) else v for v in row])
+        sheet.freeze_panes = "A2"
+        sheet.auto_filter.ref = sheet.dimensions
+        for column in sheet.columns:
+            lebar = min(max(len(str(cell.value or "")) for cell in column) + 2, 45)
+            sheet.column_dimensions[column[0].column_letter].width = lebar
+
+    keluaran = io.BytesIO()
+    buku.save(keluaran)
+    return Response(
+        keluaran.getvalue(),
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="keuanganku_{nama_periode}.xlsx"'},
+    )
 
 
 @app.route("/transaksi/<int:tid>/edit", methods=["GET", "POST"])
@@ -453,6 +856,12 @@ def scan():
     except Exception:
         app.logger.exception("OCR gagal"); flash("Struk tidak bisa diproses. Coba foto lain atau isi manual.", "error"); return render_template("scan.html", mesin=mesin)
     if not h["baris"] or (h["total"] is None and not h["merchant"]): return render_template("scan.html", mesin=mesin, gagal=True)
+    rincian = h.get("transaksi") or []
+    if h.get("total") is not None and rincian and all(t["jenis"] == "pengeluaran" for t in rincian):
+        h["total_rincian"] = sum(t["nominal"] for t in rincian)
+        h["rincian_total_tidak_cocok"] = h["total_rincian"] != h["total"]
+    rekening = accounts()
+    rekening_otomatis = cari_rekening_struk(h["baris"], rekening)
     kat = conf = None; top = []
     if h["deskripsi"]: kat, conf, top = predict(h["deskripsi"])
     aturan = h.get("kategori_aturan")
@@ -461,7 +870,72 @@ def scan():
         kat, conf = aturan, float(peluang.get(aturan, 0.0)); top = [(aturan, conf)] + [t for t in top if t[0] != aturan]
     buf = io.BytesIO(); im = h["gambar"].copy(); im.thumbnail((520, 520)); im.save(buf, "JPEG", quality=70)
     foto = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
-    return render_template("scan_hasil.html", h=h, kat=kat, conf=conf, top=top, rendah=(not aturan and (conf is None or conf < CONF_MIN)), aturan=bool(aturan), foto=foto, rekening=accounts(), tanggal=h["tanggal"] or date.today().isoformat())
+    for transaksi in h["transaksi"]:
+        prediksi, _, _ = predict(transaksi["deskripsi"])
+        transaksi["kategori"] = aturan or (prediksi if prediksi != "Pemasukan" else "Lainnya")
+        if transaksi["jenis"] == "pemasukan":
+            transaksi["kategori"] = "Pemasukan"
+    return render_template("scan_hasil.html", h=h, kat=kat, conf=conf, top=top, rendah=(not aturan and (conf is None or conf < CONF_MIN)), aturan=bool(aturan), foto=foto, rekening=rekening, rekening_otomatis=rekening_otomatis, tanggal=h["tanggal"] or date.today().isoformat())
+
+
+@app.post("/scan/simpan")
+def scan_simpan():
+    fields = {
+        "deskripsi": request.form.getlist("baris_deskripsi"),
+        "nominal": request.form.getlist("baris_nominal"),
+        "tanggal": request.form.getlist("baris_tanggal"),
+        "jenis": request.form.getlist("baris_jenis"),
+        "kategori": request.form.getlist("baris_kategori"),
+        "rekening_id": request.form.getlist("baris_rekening"),
+    }
+    count = len(fields["deskripsi"])
+    if not count or count > 100 or any(len(values) != count for values in fields.values()):
+        flash("Daftar transaksi scan tidak valid. Silakan scan ulang.", "error")
+        return redirect(url_for("scan"))
+
+    active = set(request.form.getlist("baris_aktif"))
+    validated = []
+    for i in range(count):
+        if str(i) not in active:
+            continue
+        form = MultiDict({key: values[i] for key, values in fields.items()})
+        data, err = baca_form(form)
+        if err:
+            flash(f"Baris {i + 1}: {err}", "error")
+            return redirect(url_for("scan"))
+        validated.append(data)
+    if not validated:
+        flash("Pilih setidaknya satu transaksi untuk disimpan.", "error")
+        return redirect(url_for("scan"))
+
+    gabungkan = request.form.get("gabungkan") == "1"
+    transaksi_simpan = validated
+    if gabungkan and len(validated) > 1:
+        acuan = validated[0]
+        if any(
+            item[kunci] != acuan[kunci]
+            for item in validated[1:]
+            for kunci in ("tanggal", "jenis", "kategori", "rekening_id")
+        ):
+            flash("Untuk menggabungkan, tanggal, jenis, kategori, dan rekening baris terpilih harus sama.", "error")
+            return redirect(url_for("scan"))
+        deskripsi = " + ".join(dict.fromkeys(item["deskripsi"] for item in validated))
+        transaksi_simpan = [dict(acuan, deskripsi=deskripsi[:200], nominal=sum(item["nominal"] for item in validated))]
+
+    d = db()
+    with d:
+        for data in transaksi_simpan:
+            pred, conf, _ = predict(data["deskripsi"])
+            d.execute(
+                "INSERT INTO transaksi(tanggal,jenis,nominal,kategori,deskripsi,rekening_id,sumber_input,dibuat) VALUES(?,?,?,?,?,?,?,?)",
+                (data["tanggal"], data["jenis"], data["nominal"], data["kategori"], data["deskripsi"], data["rekening_id"], "scan", now()),
+            )
+            d.execute(
+                "INSERT INTO log_klasifikasi(waktu,deskripsi,prediksi,keyakinan,kategori_final,sesuai,durasi_ms,responden,sumber_input,metode) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (now(), data["deskripsi"], pred, conf, data["kategori"], int(pred == data["kategori"]), None, get_set("responden_id"), "scan", "model"),
+            )
+    flash(f"{len(transaksi_simpan)} transaksi hasil scan berhasil disimpan.", "ok")
+    return redirect(url_for("riwayat"))
 
 
 @app.errorhandler(413)

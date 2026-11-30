@@ -2,19 +2,67 @@
 {% block title %}Dashboard · Keuanganku{% endblock %}
 {% block content %}
 <div class="head"><div><h1>Dashboard</h1><div class="mute sm">Ringkasan keuangan bulan {{ bulan }}</div></div>
-<form method="get"><label for="bulan" class="xs" style="position:absolute;left:-9999px">Periode</label><select id="bulan" name="bulan" class="in" style="width:190px" onchange="this.form.submit()">{% for b in bulan_list %}<option value="{{ b }}"{{ ' selected' if b == bulan }}>{{ b }}</option>{% endfor %}</select><noscript><button class="btn">Tampilkan</button></noscript></form></div>
-<div class="grid g4">
-  <div class="card"><div class="mute sm">Total saldo</div><div class="num">{{ total|rp }}</div></div>
-  <div class="card"><div class="mute sm">Pemasukan</div><div class="num plus">{{ masuk|rp }}</div></div>
-  <div class="card"><div class="mute sm">Pengeluaran</div><div class="num minus">{{ keluar|rp }}</div></div>
-  <div class="card"><div class="mute sm">Selisih</div><div class="num" style="color:var(--pri)">{{ (masuk-keluar)|rp }}</div></div>
+<form method="get"><label for="bulan" class="xs" style="position:absolute;left:-9999px">Periode</label><select id="bulan" name="bulan" class="in period-select" onchange="this.form.submit()">{% for b in bulan_list %}<option value="{{ b }}"{{ ' selected' if b == bulan }}>{{ b }}</option>{% endfor %}</select><noscript><button class="btn">Tampilkan</button></noscript></form></div>
+<section class="balance-overview" aria-label="Ringkasan saldo dan arus kas">
+  <div class="card hero balance-hero">
+    <span class="balance-ornament" aria-hidden="true"><i class="diamond-large"></i><i class="diamond-medium"></i><i class="diamond-small"></i></span>
+    <div class="balance-heading">
+      <div><div class="balance-label">Total saldo</div><div class="balance-caption">Gabungan saldo seluruh rekening</div></div>
+      <a class="balance-link" href="{{ url_for('rekening') }}">Lihat rekening <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="balance-amount" data-count-up="{{ total }}">{{ total|rp }}</div>
+    <div class="balance-foot"><span>Posisi saldo terkini</span><span aria-hidden="true">Keuanganku</span></div>
+  </div>
+  <div class="balance-stat-grid">
+    <div class="card balance-stat stat-income"><div class="balance-stat-top"><div class="balance-stat-label">Pemasukan</div><span class="stat-icon income-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 19V11m5 8V5m5 14v-7m5 7V8"/></svg></span></div><div class="balance-stat-value plus" data-count-up="{{ masuk }}">{{ masuk|rp }}</div></div>
+    <div class="card balance-stat stat-expense"><div class="balance-stat-top"><div class="balance-stat-label">Pengeluaran</div><span class="stat-icon expense-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 6v12m5-4v4m5-9v9m5-15v15"/></svg></span></div><div class="balance-stat-value minus" data-count-up="{{ keluar }}">{{ keluar|rp }}</div></div>
+    <div class="card balance-stat stat-net"><div class="balance-stat-top"><div class="balance-stat-label">Selisih</div><span class="stat-icon net-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V9m5 10V4m5 15v-7m5 7V6"/></svg></span></div><div class="balance-stat-value" style="color:#4377AC" data-count-up="{{ masuk-keluar }}">{{ (masuk-keluar)|rp }}</div></div>
+  </div>
+</section>
+<div class="dashboard-panels">
+  <section class="card trend-card" aria-labelledby="h-tren">
+    <div class="trend-head"><div><h2 id="h-tren">Arus kas enam bulan</h2><div class="mute sm">Perbandingan pemasukan dan pengeluaran hingga {{ bulan }}</div></div>
+    </div>
+    {% if ada_tren %}<div class="trend-chart"><div class="trend-plot">
+      <svg class="trend-line" viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="Tren pemasukan">
+        <title>Tren pemasukan</title>
+        <defs><linearGradient id="trend-income-gradient" x1="0" x2="1"><stop offset="0" stop-color="#55D6C1"/><stop offset="1" stop-color="#1F8DE0"/></linearGradient></defs>
+        <polyline points="{% for m in tren %}{{ 50 + loop.index0 * 100 }},{{ 140 - m.tinggi_masuk * 1.05 }}{% if not loop.last %} {% endif %}{% endfor %}" fill="none" stroke="url(#trend-income-gradient)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        {% for m in tren %}<circle cx="{{ 50 + loop.index0 * 100 }}" cy="{{ 140 - m.tinggi_masuk * 1.05 }}" r="4" fill="#7DE4D6" stroke="#fff" stroke-width="2"/>{% endfor %}
+      </svg>
+      {% for m in tren %}<div class="trend-month">
+        <div class="trend-bars" role="img" aria-label="{{ m.nama }} {{ m.bulan[:4] }}: pemasukan {{ m.masuk|rp }}, pengeluaran {{ m.keluar|rp }}">
+          <span class="trend-bar income" style="--bar-height:{{ m.tinggi_masuk }}%;--bar-delay:{{ loop.index0 * 70 }}ms"></span><span class="trend-bar expense" style="--bar-height:{{ m.tinggi_keluar }}%;--bar-delay:{{ loop.index0 * 70 + 35 }}ms"></span>
+        </div>
+        <span class="trend-month-label">{{ m.label }}</span>{% if m.tahun %}<span class="trend-month-year">{{ m.tahun }}</span>{% endif %}
+      </div>{% endfor %}
+    </div><div class="trend-axis" aria-hidden="true">{% for tick in trend_ticks %}<span style="top:{{ tick.pos }}%">{{ tick.label }}</span>{% endfor %}</div></div>
+    {% else %}<div class="empty chart-empty"><b>Belum ada transaksi pada periode grafik ini</b><a class="btn p" href="{{ url_for('tambah') }}">Tambah transaksi</a></div>{% endif %}
+  </section>
+  <section class="card category-card" aria-labelledby="h-kat"><div class="panel-heading"><div><h2 id="h-kat">Pengeluaran per kategori</h2><div class="mute xs">Bulan {{ bulan }}</div></div><span class="category-badge"><span aria-hidden="true">▦</span>Kategori</span></div>
+    {% for k in kat %}<div class="category-row"><div class="category-content"><div class="row sm"><span>{{ k.kategori }}</span><span class="mute">{{ k.total|rp }}</span></div><div class="bar"><i style="width:{{ (k.total*100/maxk)|round|int }}%"></i></div></div><span class="category-icon" aria-hidden="true">
+      {% if k.kategori == 'Makanan dan minuman' %}<svg viewBox="0 0 24 24"><path d="M3 11h18m-16 0a7 7 0 0 0 14 0M7 4v4m4-4v4m6-4v4"/></svg>
+      {% elif k.kategori == 'Belanja' %}<svg viewBox="0 0 24 24"><path d="M5 8h14l1 12H4L5 8Z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/></svg>
+      {% elif k.kategori == 'Kebutuhan rumah' %}<svg viewBox="0 0 24 24"><path d="m3 11 9-7 9 7v9H3v-9Z"/><path d="M9 20v-6h6v6"/></svg>
+      {% elif k.kategori == 'Kesehatan' %}<svg viewBox="0 0 24 24"><path d="M12 21s-8-4.7-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6.3-8 11-8 11Z"/><path d="M12 9v6m-3-3h6"/></svg>
+      {% elif k.kategori == 'Hiburan' %}<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3V9Z"/></svg>
+      {% elif k.kategori == 'Pendidikan' %}<svg viewBox="0 0 24 24"><path d="M3 5.5A2.5 2.5 0 0 1 5.5 3H20v17H5.5A2.5 2.5 0 0 0 3 22V5.5Z"/><path d="M3 6h14M7 8v8"/></svg>
+      {% elif k.kategori == 'Tagihan' %}<svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6m-6 4h6m-6 4h4"/></svg>
+      {% elif k.kategori == 'Transportasi' %}<svg viewBox="0 0 24 24"><path d="m5 11 2-5h10l2 5 2 2v5H3v-5l2-2Z"/><path d="M7 16h.01M17 16h.01M5 11h14"/></svg>
+      {% elif k.kategori == 'Pemasukan' %}<svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/><path d="M4 20h16"/></svg>
+      {% elif k.kategori == 'Lainnya' %}<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
+      {% else %}<svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>{% endif %}
+    </span></div>
+    {% else %}<div class="empty category-empty"><b>Belum ada pengeluaran</b><a class="btn p" href="{{ url_for('tambah') }}">Tambah transaksi</a></div>{% endfor %}
+  </section>
 </div>
-<div class="grid gm">
-  <section class="card col" aria-labelledby="h-kat"><h2 id="h-kat">Pengeluaran per kategori</h2>
-  {% for k in kat %}<div><div class="row sm" style="margin-bottom:6px;font-weight:500"><span>{{ k.kategori }}</span><span class="mute">{{ k.total|rp }}</span></div><div class="bar"><i style="width:{{ (k.total*100/maxk)|round|int }}%"></i></div></div>
-  {% else %}<div class="empty"><b>Belum ada pengeluaran bulan ini</b><a class="btn p" href="{{ url_for('tambah') }}">Tambah transaksi</a></div>{% endfor %}</section>
-  <section class="card" aria-labelledby="h-rec"><h2 id="h-rec" style="margin-bottom:8px">Transaksi terbaru</h2>
-  {% for t in recent %}<div class="tx"><div><div style="font-weight:500">{{ t.deskripsi }}</div><div class="mute xs">{{ t.kategori }} · {{ t.rekening }}</div></div><b class="{{ 'plus' if t.jenis=='pemasukan' else 'minus' }}">{{ '+ ' if t.jenis=='pemasukan' else '− ' }}{{ t.nominal|rp|replace('− ','') }}</b></div>
-  {% else %}<div class="empty mute">Belum ada transaksi.</div>{% endfor %}</section>
-</div>
+<section class="card recent-card" aria-labelledby="h-rec">
+  <div class="panel-heading"><div><h2 id="h-rec">Transaksi terbaru</h2><div class="mute xs">Aktivitas terakhir di semua rekening</div></div><a class="btn" href="{{ url_for('riwayat') }}">Lihat semua</a></div>
+  {% for t in recent %}<div class="recent-item">
+    <span class="recent-icon {{ 'income-icon' if t.jenis=='pemasukan' else 'expense-icon' }}" aria-hidden="true">{{ '↗' if t.jenis=='pemasukan' else '↘' }}</span>
+    <div class="recent-copy"><div class="recent-title">{{ t.deskripsi }}</div><div class="mute xs">{{ t.kategori }} · {{ t.rekening }} · {{ t.tanggal }}</div></div>
+    <b class="{{ 'plus' if t.jenis=='pemasukan' else 'minus' }}">{{ '+ ' if t.jenis=='pemasukan' else '− ' }}{{ t.nominal|rp|replace('− ','') }}</b>
+  </div>
+  {% else %}<div class="empty recent-empty"><b>Belum ada transaksi</b><a class="btn p" href="{{ url_for('tambah') }}">Tambah transaksi</a></div>{% endfor %}
+</section>
 {% endblock %}

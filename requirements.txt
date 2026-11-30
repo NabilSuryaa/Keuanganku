@@ -4,3 +4,4 @@ pandas
 matplotlib
 joblib
 gunicorn
+openpyxl>=3.1

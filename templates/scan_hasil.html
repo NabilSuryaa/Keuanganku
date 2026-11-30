@@ -3,6 +3,38 @@
 {% block content %}
 <div class="head"><div><h1>Hasil scan</h1><div class="mute sm">Periksa hasil pembacaan sebelum menyimpan.</div></div><a class="btn" href="{{ url_for('scan') }}">Scan ulang</a></div>
 <div class="grid gm">
+{% if h.transaksi %}
+<form class="card col" method="post" action="{{ url_for('scan_simpan') }}" autocomplete="off">
+  <div class="warn"><b>{{ h.transaksi|length }} rincian terdeteksi.</b> Periksa setiap baris, jenis pemasukan/pengeluaran, kategori, rekening, dan nominal. Baris saldo awal, total, serta ringkasan tidak disimpan terpisah.</div>
+  {% if h.kandidat|length > 1 or (h.kandidat and not h.yakin_total) %}<div class="warn" role="alert"><b>Pembacaan total belum konsisten.</b> Cocokkan total struk sebelum menyimpan:{% for a in h.kandidat %} <span class="chip">{{ a|rp }}</span>{% endfor %}</div>{% endif %}
+  {% if h.rincian_total_tidak_cocok %}<div class="warn" role="alert"><b>Jumlah rincian berbeda dari total struk.</b> Rincian {{ h.total_rincian|rp }}, total terbaca {{ h.total|rp }}. Periksa baris yang mungkin terlewat atau salah baca.</div>{% endif %}
+  <div class="scan-account-controls">
+    <label for="scan-rekening-semua">Rekening untuk semua rincian</label>
+    <select id="scan-rekening-semua" class="in">
+      <option value=""{{ ' selected' if not rekening_otomatis }}>Pilih rekening untuk mengisi semua baris</option>
+      {% for r in rekening %}<option value="{{ r.id }}"{{ ' selected' if rekening_otomatis and rekening_otomatis.id == r.id }}>{{ r.nama }}</option>{% endfor %}
+    </select>
+    <div class="mute sm">{% if rekening_otomatis %}{{ rekening_otomatis.nama }} terdeteksi dari keterangan pembayaran; periksa kembali.{% else %}Rekening tidak dapat dipastikan dari struk. Pilih rekening, atau atur per baris.{% endif %}</div>
+  </div>
+  <div style="overflow-x:auto">
+    <table><thead><tr><th>Simpan</th><th>Deskripsi</th><th>Nominal (Rp)</th><th>Tanggal</th><th>Jenis</th><th>Kategori</th><th>Rekening</th></tr></thead><tbody>
+    {% for t in h.transaksi %}<tr>
+      <td><input type="checkbox" name="baris_aktif" value="{{ loop.index0 }}" checked aria-label="Simpan {{ t.deskripsi }}"></td>
+      <td><input name="baris_deskripsi" class="in" maxlength="200" required value="{{ t.deskripsi }}" aria-label="Deskripsi baris {{ loop.index }}"></td>
+      <td><input name="baris_nominal" class="in" inputmode="numeric" data-rupiah required value="{{ t.nominal }}" aria-label="Nominal baris {{ loop.index }}"></td>
+      <td><input name="baris_tanggal" type="date" class="in" required value="{{ tanggal }}" aria-label="Tanggal baris {{ loop.index }}"></td>
+      <td><select name="baris_jenis" class="in" aria-label="Jenis baris {{ loop.index }}"><option value="pengeluaran"{{ ' selected' if t.jenis == 'pengeluaran' }}>Pengeluaran</option><option value="pemasukan"{{ ' selected' if t.jenis == 'pemasukan' }}>Pemasukan</option></select></td>
+      <td><select name="baris_kategori" class="in" required aria-label="Kategori baris {{ loop.index }}">{% for c in CATS %}<option value="{{ c }}"{{ ' selected' if c == t.kategori }}>{{ c }}</option>{% endfor %}</select></td>
+      <td><select name="baris_rekening" class="in" data-scan-rekening required aria-label="Rekening baris {{ loop.index }}">{% if not rekening_otomatis %}<option value="" disabled selected>Pilih rekening</option>{% endif %}{% for r in rekening %}<option value="{{ r.id }}"{{ ' selected' if rekening_otomatis and rekening_otomatis.id == r.id }}>{{ r.nama }}</option>{% endfor %}</select></td>
+    </tr>{% endfor %}
+    </tbody></table>
+  </div>
+  <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="gabungkan" value="1"> Gabungkan semua baris yang dicentang menjadi satu transaksi (nominal dijumlahkan)</label>
+  {% if h.total is not none %}<div class="mute sm">Total struk yang terbaca: {{ h.total|rp }}. Total ini hanya pembanding dan tidak ditambahkan sebagai baris transaksi.</div>{% endif %}
+  <div style="display:flex;gap:12px;flex-wrap:wrap"><button class="btn p" type="submit">Simpan transaksi terpilih</button><a class="btn" href="{{ url_for('scan') }}">Scan ulang</a></div>
+</form>
+{% else %}
+<div class="warn">Rincian transaksi per baris belum terbaca, jadi hanya total/merchant yang bisa diisi otomatis. Pastikan setiap baris dan nominal terlihat jelas; kamu tetap bisa mengubah data berikut secara manual.</div>
 <form class="card col" method="post" action="{{ url_for('tambah') }}" autocomplete="off">
   <input type="hidden" name="sumber_input" value="scan"><input type="hidden" name="metode" value="{{ 'aturan' if aturan else 'model' }}"><input type="hidden" name="prediksi" value="{{ kat or '' }}"><input type="hidden" name="keyakinan" value="{{ conf if conf is not none else '' }}">
   {% if h.kandidat|length > 1 or (h.kandidat and not h.yakin_total) %}<div class="warn" role="alert"><b>{{ "Pembacaan total berbeda-beda." if h.kandidat|length > 1 else "Total hanya terbaca dari satu pembacaan." }}</b> Pastikan sesuai struk, atau pilih:
@@ -13,12 +45,13 @@
   <div class="grid g2" style="gap:16px">
     <div><label for="nominal">Total (Rp)</label><input id="nominal" name="nominal" class="in" inputmode="numeric" data-rupiah required value="{{ h.total if h.total is not none else '' }}"></div>
     <div><label for="tanggal">Tanggal</label><input id="tanggal" name="tanggal" type="date" class="in" required value="{{ tanggal }}"></div>
-    <div><label for="rekening_id">Rekening</label><select id="rekening_id" name="rekening_id" class="in" required>{% for r in rekening %}<option value="{{ r.id }}">{{ r.nama }}</option>{% endfor %}</select></div>
+    <div><label for="rekening_id">Rekening</label><select id="rekening_id" name="rekening_id" class="in" required><option value="" disabled{{ ' selected' if not rekening_otomatis }}>Pilih rekening</option>{% for r in rekening %}<option value="{{ r.id }}"{{ ' selected' if rekening_otomatis and rekening_otomatis.id == r.id }}>{{ r.nama }}</option>{% endfor %}</select></div>
     <div><label for="jenis">Jenis</label><select id="jenis" name="jenis" class="in"><option value="otomatis">Otomatis</option><option value="pengeluaran">Pengeluaran</option><option value="pemasukan">Pemasukan</option></select></div>
   </div>
   <div><label for="kategori">Kategori final (bisa dikoreksi)</label><select id="kategori" name="kategori" class="in" required><option value="">Pilih kategori</option>{% for c in CATS %}<option{{ ' selected' if kat == c and not rendah }}>{{ c }}</option>{% endfor %}</select></div>
   <div style="display:flex;gap:12px;flex-wrap:wrap"><button class="btn p" type="submit">Setujui dan simpan</button><a class="btn" href="{{ url_for('scan') }}">Batal</a></div>
 </form>
+{% endif %}
 <div class="col">
   <aside class="card col"><h2>Prediksi kategori</h2>
   {% if kat %}<div><span class="chip">{{ kat }}</span></div><div style="display:flex;align-items:baseline;gap:10px"><span class="num" style="margin:0;font-size:40px">{{ (conf*100)|round|int }}%</span><span class="mute sm">keyakinan model</span></div><div class="bar"><i style="width:{{ (conf*100)|round|int }}%"></i></div>

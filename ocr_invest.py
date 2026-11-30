@@ -68,8 +68,14 @@ def parse_investasi(lines):
         for l in lines:
             m = re.search(r"\b(?:lot|lembar|unit|jumlah unit|qty|quantity)\s*[:]?\s*([\d][\d.,]*)", l, re.I)
             if m and (v := angka(m.group(1), des)): unit = v * 100 if re.search(r"\blot\b", l, re.I) else v; break
+            if jenis == "Kripto":
+                m = re.search(r"\b(?:" + "|".join(CRYPTO) + r")\s*[:=]?\s*([\d][\d.,]*)\b", l, re.I)
+                if m and (v := angka(m.group(1), True)):
+                    unit = v
+                    satuan = "koin"
+                    break
     harga = _jumlah_uang([l for l in lines if not re.search(r"total", l, re.I)], r"harga|price|avg|rata|per\s*(?:gram|lembar|unit)")
-    total = _jumlah_uang(lines, r"total|nilai transaksi|jumlah bayar|nominal|dibayar|amount")
+    total = _jumlah_uang(lines, r"total|nilai\s*(?:transaksi|penjualan|pembelian)|jumlah bayar|nominal|dibayar|amount")
     biaya = _jumlah_uang(lines, r"\bfee\b|biaya|komisi|admin|brokerage")
     for k, v in dict(tipe=tipe, jenis=jenis, kode=kode, unit=unit, harga=harga, biaya=biaya, total=total).items(): st[k] = "terbaca" if v is not None else "kosong"
     b = biaya or 0

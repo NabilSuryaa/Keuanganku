@@ -22,10 +22,115 @@ class T(unittest.TestCase):
             self.assertIn(self.c.get(u).status_code, (200, 404), u)
         self.assertEqual(self.c.get("/tidak-ada").status_code, 404)
 
+    def test_dashboard_menampilkan_grafik_enam_bulan(self):
+        self.add("Gaji", "Rp 1.000.000", "Pemasukan", tgl="2026-10-10", jenis="pemasukan")
+        self.add("Makan", "Rp 25.000", tgl="2026-11-12")
+        halaman = self.c.get("/?bulan=2026-11")
+        self.assertEqual(halaman.status_code, 200)
+        self.assertIn(b'class="main main-wide"', halaman.data)
+        self.assertIn(b'class="card hero balance-hero"', halaman.data)
+        self.assertIn(b'data-count-up="975000"', halaman.data)
+        self.assertIn(b"--bar-height:", halaman.data)
+        self.assertIn(b'class="trend-line"', halaman.data)
+        self.assertIn(b"Tren pemasukan", halaman.data)
+        self.assertIn(b">Pemasukan</div>", halaman.data)
+        self.assertIn(b'class="balance-ornament"', halaman.data)
+        self.assertIn(b'class="category-badge"', halaman.data)
+        self.assertIn(b'class="category-icon"', halaman.data)
+        self.assertIn(b"Rp 975.000", halaman.data)
+        self.assertIn(b"Arus kas enam bulan", halaman.data)
+        self.assertIn(b'class="dashboard-panels"', halaman.data)
+        self.assertIn(b"Pengeluaran per kategori", halaman.data)
+        self.assertIn(b'class="trend-axis"', halaman.data)
+        self.assertIn(b"1 jt", halaman.data)
+        self.assertIn(b"500 rb", halaman.data)
+        self.assertIn(b"Transaksi terbaru", halaman.data)
+        self.assertIn(b"Oktober 2026: pemasukan Rp 1.000.000", halaman.data)
+        self.assertIn(b"November 2026: pemasukan Rp 0", halaman.data)
+        self.assertEqual(self.c.get("/?bulan=2026-13").status_code, 200)
+
+    def test_tambah_menyediakan_scan_dan_voice_sekaligus(self):
+        halaman = self.c.get("/tambah?mode=scan")
+        self.assertEqual(halaman.status_code, 200)
+        self.assertIn(b'id="form-tambah"', halaman.data)
+        self.assertIn(b'id="scan-struk"', halaman.data)
+        self.assertIn(b'id="voice-entry"', halaman.data)
+        self.assertIn(b'form="form-tambah"', halaman.data)
+        self.assertLess(halaman.data.index(b'id="voice-entry"'), halaman.data.index(b'id="scan-struk"'))
+        self.assertLess(halaman.data.index(b'id="scan-struk"'), halaman.data.index(b'<form id="form-tambah"'))
+        self.assertIn(b'action="/scan"', halaman.data)
+        self.assertIn(b"voice.js", halaman.data)
+        self.assertIn(b"scan.js", halaman.data)
+        self.assertIn(b'aria-current="page"', halaman.data)
+        self.assertEqual(self.c.get("/scan").status_code, 200)
+
     def test_prediksi(self):
         r = self.c.post("/api/prediksi", json={"deskripsi": "bayar listrik"}).get_json()
         self.assertEqual(r["kategori"], "Tagihan"); self.assertFalse(r["rendah"]); self.assertEqual(len(r["top"]), 3)
         self.assertEqual(self.c.post("/api/prediksi", json={"deskripsi": " "}).status_code, 400)
+
+    def test_parse_ucapan_transaksi(self):
+        d, err = A.parse_ucapan_transaksi("makan nasi padang hari ini 10rb", "2026-11-30")
+        self.assertIsNone(err)
+        self.assertEqual(d, dict(deskripsi="makan nasi padang", nominal=10000, tanggal="2026-11-30", jenis="otomatis"))
+        d, err = A.parse_ucapan_transaksi("gaji dua juta lima ratus ribu kemarin", "2026-11-30")
+        self.assertIsNone(err)
+        self.assertEqual(d, dict(deskripsi="gaji", nominal=2500000, tanggal="2026-11-29", jenis="pemasukan"))
+        d, err = A.parse_ucapan_transaksi("beli pulsa 1,5 jt hari ini", "2026-11-30")
+        self.assertIsNone(err)
+        self.assertEqual(d["nominal"], 1500000)
+        d, err = A.parse_ucapan_transaksi("beli buku dua-puluh-lima ribu", "2026-11-30")
+        self.assertIsNone(err)
+        self.assertEqual((d["deskripsi"], d["nominal"]), ("beli buku", 25000))
+
+    def test_api_voice_parse_validasi_dan_form(self):
+        r = self.c.post("/api/voice-parse", json={"teks": "makan nasi padang hari ini 10 ribu", "tanggal_lokal": "2026-11-30"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json(), dict(deskripsi="makan nasi padang", nominal=10000, tanggal="2026-11-30", jenis="otomatis"))
+        self.assertEqual(self.c.post("/api/voice-parse", json={"teks": "makan hari ini"}).status_code, 400)
+        self.assertEqual(self.c.post("/api/voice-parse", json={"teks": 10000}).status_code, 400)
+        tanpa_rekening = self.c.post("/api/voice-parse", json={"teks": "makan dengan teman 10 ribu"}).get_json()
+        self.assertNotIn("rekening_tidak_ditemukan", tanpa_rekening)
+        halaman = self.c.get("/tambah").data
+        self.assertIn(b"Mulai bicara", halaman)
+        self.assertIn(b"voice.js", halaman)
+        self.assertIn(b"voice-feedback", halaman)
+        self.assertIn(b"voice-wave", halaman)
+
+    def test_voice_memilih_rekening_yang_disebut(self):
+        hasil = self.c.post("/api/voice-parse", json={"teks": "makan nasi 10 ribu pakai BCA"}).get_json()
+        self.assertTrue(hasil["rekening_tidak_ditemukan"])
+        self.assertNotIn("rekening_id", hasil)
+
+        self.c.post("/rekening/tambah", data=dict(nama="BCA", jenis="Bank"))
+        self.c.post("/rekening/tambah", data=dict(nama="BCA Utama", jenis="Bank"))
+
+        hasil = self.c.post("/api/voice-parse", json={"teks": "nasi goreng 10000 pakai BCA"}).get_json()
+        self.assertEqual(hasil["rekening_id"], 2)
+        self.assertEqual(hasil["rekening_nama"], "BCA")
+        self.assertEqual(hasil["deskripsi"], "nasi goreng")
+
+        hasil = self.c.post("/api/voice-parse", json={"teks": "bayar listrik 50 ribu pakai rekening BCA Utama"}).get_json()
+        self.assertEqual(hasil["rekening_id"], 3)
+        self.assertEqual(hasil["deskripsi"], "bayar listrik")
+
+        hasil = self.c.post("/api/voice-parse", json={"teks": "makan nasi 10 ribu"}).get_json()
+        self.assertNotIn("rekening_id", hasil)
+        self.assertNotIn("rekening_tidak_ditemukan", hasil)
+
+    def test_voice_mencocokkan_alias_rekening_dan_meminta_pilihan_jika_ambigu(self):
+        self.c.post("/rekening/tambah", data=dict(nama="BCA Utama", jenis="Bank"))
+        hasil = self.c.post("/api/voice-parse", json={"teks": "makan nasi 10 ribu pakai BCA"}).get_json()
+        self.assertEqual(hasil["rekening_id"], 2)
+        self.assertEqual(hasil["rekening_nama"], "BCA Utama")
+        self.assertEqual(hasil["deskripsi"], "makan nasi")
+
+        self.c.post("/rekening/tambah", data=dict(nama="BCA Harian", jenis="Bank"))
+        hasil = self.c.post("/api/voice-parse", json={"teks": "makan nasi 10 ribu pakai BCA"}).get_json()
+        self.assertTrue(hasil["rekening_ambigu"])
+        self.assertEqual(set(hasil["rekening_kandidat"]), {"BCA Utama", "BCA Harian"})
+        self.assertEqual(hasil["deskripsi"], "makan nasi")
+        self.assertNotIn("rekening_id", hasil)
 
     def test_tambah_saldo_dan_log(self):
         self.add(); self.add("uang saku", "Rp 100.000", "Pemasukan")
@@ -70,6 +175,75 @@ class T(unittest.TestCase):
         self.add(desk="<script>alert(1)</script>")
         self.assertNotIn(b"<script>alert(1)</script>", self.c.get("/riwayat").data)
         r = self.c.get("/penelitian/ekspor.csv"); self.assertEqual(r.mimetype, "text/csv"); self.assertIn(b"kategori_final", r.data)
+
+    def test_ekspor_bulanan_csv_dan_excel(self):
+        import csv, io
+
+        self.add(desk="=SUM(1,1)", tgl="2026-11-15")
+        self.add(desk="Transaksi bulan depan", tgl="2026-12-01")
+        with A.app.app_context():
+            d = A.db()
+            d.execute("INSERT INTO rekening(nama,jenis,saldo_awal,utama,dibuat) VALUES(?,?,?,?,?)", ("BCA", "Bank", 0, 0, A.now()))
+            d.execute("INSERT INTO transfer(tanggal,dari_id,ke_id,nominal,catatan,dibuat) VALUES(?,?,?,?,?,?)", ("2026-11-20", 1, 2, 5000, "Pindah saldo", A.now()))
+            d.execute("INSERT INTO transfer(tanggal,dari_id,ke_id,nominal,catatan,dibuat) VALUES(?,?,?,?,?,?)", ("2026-12-01", 1, 2, 7000, "Bulan depan", A.now()))
+            d.execute("INSERT INTO aset(jenis,kode,nama,satuan) VALUES(?,?,?,?)", ("Kripto", "BTC", "Bitcoin", "BTC"))
+            aset_id = d.execute("SELECT id FROM aset WHERE kode='BTC'").fetchone()[0]
+            d.execute("INSERT INTO trx_investasi(aset_id,tipe,tanggal,unit,harga,biaya,sumber_input,dibuat) VALUES(?,?,?,?,?,?,?,?)", (aset_id, "beli", "2026-11-25", 0.01, 1000000, 1000, "manual", A.now()))
+            d.execute("INSERT INTO trx_investasi(aset_id,tipe,tanggal,unit,harga,biaya,sumber_input,dibuat) VALUES(?,?,?,?,?,?,?,?)", (aset_id, "jual", "2026-12-01", 0.01, 1100000, 1000, "manual", A.now()))
+            d.commit()
+
+        csv_response = self.c.get("/riwayat/ekspor?bulan=2026-11&format=csv")
+        self.assertEqual(csv_response.status_code, 200)
+        csv_rows = list(csv.DictReader(io.StringIO(csv_response.data.decode("utf-8-sig"))))
+        self.assertEqual([row["Jenis data"] for row in csv_rows], ["Transaksi", "Transfer", "Investasi"])
+        self.assertEqual(csv_rows[0]["Deskripsi"], "'=SUM(1,1)")
+        self.assertTrue(all(None not in row.values() for row in csv_rows))
+        self.assertTrue(all(row["Tanggal"].startswith("2026-11") for row in csv_rows))
+
+        excel_response = self.c.get("/riwayat/ekspor?bulan=2026-11&format=xlsx")
+        self.assertEqual(excel_response.status_code, 200)
+        from openpyxl import load_workbook
+        book = load_workbook(io.BytesIO(excel_response.data), read_only=True)
+        self.assertEqual(book.sheetnames, ["Transaksi", "Transfer", "Investasi"])
+        self.assertEqual([book[name].max_row for name in book.sheetnames], [2, 2, 2])
+        self.assertEqual(book["Transaksi"]["F2"].value, "'=SUM(1,1)")
+        book.close()
+        self.assertEqual(self.c.get("/riwayat/ekspor?bulan=2026-13").status_code, 400)
+        self.assertEqual(self.c.get("/riwayat/ekspor?bulan=2026-11&format=pdf").status_code, 400)
+
+        rentang_csv = self.c.get("/riwayat/ekspor?dari=2026-11-15&sampai=2026-12-01&format=csv")
+        self.assertEqual(rentang_csv.status_code, 200)
+        rentang_rows = list(csv.DictReader(io.StringIO(rentang_csv.data.decode("utf-8-sig"))))
+        self.assertEqual([row["Jenis data"] for row in rentang_rows].count("Transaksi"), 2)
+        self.assertEqual([row["Jenis data"] for row in rentang_rows].count("Transfer"), 2)
+        self.assertEqual([row["Jenis data"] for row in rentang_rows].count("Investasi"), 2)
+        self.assertTrue(all("2026-11-15" <= row["Tanggal"] <= "2026-12-01" for row in rentang_rows))
+
+        rentang_excel = self.c.get("/riwayat/ekspor?dari=2026-11-15&sampai=2026-12-01&format=xlsx")
+        self.assertEqual(rentang_excel.status_code, 200)
+        rentang_book = load_workbook(io.BytesIO(rentang_excel.data), read_only=True)
+        self.assertEqual([rentang_book[name].max_row for name in rentang_book.sheetnames], [3, 3, 3])
+        rentang_book.close()
+        self.assertEqual(self.c.get("/riwayat/ekspor?dari=2026-11-15&format=csv").status_code, 400)
+        self.assertEqual(self.c.get("/riwayat/ekspor?dari=2026-12-01&sampai=2026-11-15").status_code, 400)
+        self.assertEqual(self.c.get("/riwayat/ekspor?dari=2026-02-30&sampai=2026-03-01").status_code, 400)
+
+    def test_filter_riwayat_bulan_dan_pagination(self):
+        self.add(desk="Transaksi Januari", tgl="2026-01-15")
+        self.add(desk="Transaksi Februari", tgl="2026-02-15")
+        januari = self.c.get("/riwayat?bulan=2026-01")
+        self.assertEqual(januari.status_code, 200)
+        self.assertIn(b"Transaksi Januari", januari.data)
+        self.assertNotIn(b"Transaksi Februari", januari.data)
+        self.assertIn(b'value="2026-01"', januari.data)
+        self.assertEqual(self.c.get("/riwayat?bulan=2026-13").status_code, 400)
+
+        for n in range(15):
+            self.add(desk=f"Baris {n}", tgl="2026-01-20")
+        halaman_dua = self.c.get("/riwayat?bulan=2026-01&hal=2")
+        self.assertEqual(halaman_dua.status_code, 200)
+        self.assertIn(b"bulan=2026-01", halaman_dua.data)
+        self.assertIn(b"hal=1", halaman_dua.data)
 
     def test_sql_injection_filter(self):
         self.add(); self.assertEqual(self.c.get("/riwayat?q=' OR 1=1 --").status_code, 200)
@@ -130,14 +304,211 @@ class T(unittest.TestCase):
         self.assertIsNone(A.ocr.parse_struk(["12", "xx"])["total"])
         self.assertIsNone(A.ocr.parse_tanggal(["31/02/2026", "01/01/1990"]))  # tanggal tidak valid atau terlalu lama
 
+    def test_parse_rincian_transaksi_scan(self):
+        rows = A.ocr.parse_transaksi([
+            "1. Saldo awal Rp10.000.000",
+            "Rincian pengeluaran",
+            "1. Kasih orang tua Rp1.000.000",
+            "2. Bayar hutang Rp500.000",
+            "Total pengeluaran Rp1.500.000",
+            "Kategori pengeluaran",
+            "Bantuan sosial Rp1.000.000",
+            "Rincian pemasukan",
+            "Uang YouTube Rp2.000.000",
+        ])
+        self.assertEqual(
+            rows,
+            [
+                {"deskripsi": "Kasih orang tua", "nominal": 1000000, "jenis": "pengeluaran"},
+                {"deskripsi": "Bayar hutang", "nominal": 500000, "jenis": "pengeluaran"},
+                {"deskripsi": "Uang YouTube", "nominal": 2000000, "jenis": "pemasukan"},
+            ],
+        )
+
+    def test_parse_semua_baris_tabel_scan(self):
+        rows = A.ocr.parse_transaksi([
+            "No. Keterangan Nominal",
+            "1 Kasih orang tua Rp1.000.000",
+            "2 Bayar hutang Rp500.000",
+            "3 Jajan Rp100.000",
+            "4 Jajan kebab Rp20.000",
+            "5 Biaya admin Rp2.500",
+            "6 Bensin Rp50.000",
+            "7 Makan Rp34.000",
+            "8 Kuota Rp5.000",
+            "9 Seblak Rp37.500",
+            "10 DP plat Rp50.000",
+            "11 Cuci motor Rp15.000",
+        ])
+        self.assertEqual(len(rows), 11)
+        self.assertEqual(rows[0], {"deskripsi": "Kasih orang tua", "nominal": 1000000, "jenis": "pengeluaran"})
+        self.assertEqual(rows[-1], {"deskripsi": "Cuci motor", "nominal": 15000, "jenis": "pengeluaran"})
+
+    def test_scan_menggabungkan_varian_ocr_yang_membaca_baris_terlewat(self):
+        utama = [
+            "Kasih orang tua Rp1.000.000",
+            "Bayar hutang Rp500.000",
+            "DP plat Rp50.000",
+            "11 Rp15.000",
+        ]
+        diperbesar = [
+            "Kasih orang tua Rp1.000.000",
+            "Bayar hutang Rp500.000",
+            "10 DP plat Rp50.000",
+            "11 Cud motor Rp15.000",
+        ]
+        biner = ["11 Cudi motor Rp15.000"]
+        ringkasan = ["Kategoni pengeluaran", "Pengeluaran lainmya Rp314.000", "Total Rp1.814.000"]
+        rows = A.ocr.gabungkan_transaksi_ocr([utama, diperbesar, biner, ringkasan])
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(rows[-1], {"deskripsi": "Cudi motor", "nominal": 15000, "jenis": "pengeluaran"})
+
+    def test_parse_struk_pln_abaikan_id_dan_kwh(self):
+        lines = [
+            "KIOSER",
+            "** RIA CELL **",
+            "2020-03-10 10:05:20",
+            "STRUK PEMBELIAN TOKEN PLN",
+            "ID TRX : #13823256",
+            "ID PELANGGAN : 14031135875",
+            "NAMA : SDN SRUNI 1",
+            "TRFDAYA : SUTAJI/RI",
+            "KWH : 450",
+            "NOMINAL : Rp 300.000,-",
+            "BIAYA ADMIN : Rp 6.000,-",
+            "TOTAL BAYAR : Rp 306.000,-",
+            "KODE TOKEN : 1426-6481-0375-7670-7460",
+        ]
+        self.assertEqual(
+            A.ocr.parse_transaksi(lines),
+            [
+                {"deskripsi": "Token PLN", "nominal": 300000, "jenis": "pengeluaran"},
+                {"deskripsi": "BIAYA ADMIN", "nominal": 6000, "jenis": "pengeluaran"},
+            ],
+        )
+        self.assertEqual(A.ocr.parse_total(lines)[0], 306000)
+
     def test_scan_alur_setujui(self):
         A.ocr.tersedia = lambda: "tes"; A.ocr.ocr_lines = lambda im: ["INDOMARET", "22/11/2026", "AIR MINERAL 4.500", "TOTAL 23.650"]
-        r = self.kirim(self.png()); self.assertEqual(r.status_code, 200); self.assertIn(b"INDOMARET", r.data); self.assertIn(b'value="23650"', r.data)
+        r = self.kirim(self.png()); self.assertEqual(r.status_code, 200); self.assertIn(b"INDOMARET", r.data); self.assertIn(b'value="4500"', r.data); self.assertIn(b"Rp 23.650", r.data)
         r = self.c.post("/tambah", data=dict(deskripsi="INDOMARET - air mineral", nominal="Rp 23.650", kategori="Kebutuhan rumah", rekening_id=1, tanggal="2026-11-22", jenis="otomatis", prediksi="Belanja", keyakinan="0.5", sumber_input="scan"), follow_redirects=True)
         with A.app.app_context():
             self.assertEqual(A.db().execute("SELECT sumber_input FROM transaksi").fetchone()[0], "scan")
             self.assertEqual(tuple(A.db().execute("SELECT sumber_input, sesuai FROM log_klasifikasi").fetchone()), ("scan", 0))
         self.assertEqual(self.saldo()[1], -23650)
+
+    def test_scan_menampilkan_rincian_pemasukan_dan_pengeluaran(self):
+        A.ocr.tersedia = lambda: "tes"
+        A.ocr.ocr_lines = lambda im: [
+            "TOKO",
+            "Saldo awal Rp10.000.000",
+            "Rincian pengeluaran",
+            "1. Kasih orang tua Rp1.000.000",
+            "2. Bayar listrik Rp250.000",
+            "Total pengeluaran Rp1.250.000",
+            "Kategori pengeluaran",
+            "Tagihan Rp250.000",
+            "Rincian pemasukan",
+            "Uang YouTube Rp2.000.000",
+        ]
+        r = self.kirim(self.png())
+        self.assertEqual(r.status_code, 200)
+        for teks in ["Kasih orang tua", "Bayar listrik", "Uang YouTube"]:
+            self.assertIn(teks.encode(), r.data)
+        self.assertIn(b'value="pemasukan" selected', r.data)
+        self.assertIn(b'value="pengeluaran" selected', r.data)
+        self.assertIn(b'id="scan-rekening-semua"', r.data)
+        self.assertIn(b'Pilih rekening</option>', r.data)
+        self.assertIn(b"3 rincian terdeteksi", r.data)
+
+    def test_scan_mendeteksi_rekening_dan_memeriksa_jumlah_rincian(self):
+        self.c.post("/rekening/tambah", data=dict(nama="BCA Utama", jenis="Bank"))
+        A.ocr.tersedia = lambda: "tes"
+        A.ocr.ocr_lines = lambda im: ["INDOMARET", "DEBIT BCA", "ROTI 17.000", "TOTAL 20.000"]
+        r = self.kirim(self.png())
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(b'option value="2" selected>BCA Utama</option>', r.data)
+        self.assertIn(b"Jumlah rincian berbeda dari total struk", r.data)
+        self.assertIn(b"Rp 17.000", r.data)
+        self.assertIn(b"Rp 20.000", r.data)
+
+    def test_scan_mengingatkan_total_ambigu_meski_rincian_terbaca(self):
+        from unittest.mock import patch
+
+        h = {
+            "baris": ["TOKO", "ROTI 10.000", "TOTAL 10.000"],
+            "merchant": "TOKO",
+            "tanggal": "2026-11-29",
+            "total": 10000,
+            "total_sumber": "kata kunci",
+            "deskripsi": "TOKO - roti",
+            "kategori_aturan": None,
+            "transaksi": [{"deskripsi": "ROTI", "nominal": 10000, "jenis": "pengeluaran"}],
+            "kandidat": [10000, 11000],
+            "yakin_total": False,
+            "gambar": A.ocr.buka_gambar(self.png()),
+        }
+        with patch.object(A.ocr, "tersedia", return_value="tes"), patch.object(A.ocr, "baca_struk", return_value=h):
+            r = self.kirim(self.png())
+        self.assertIn(b"Pembacaan total belum konsisten", r.data)
+        self.assertIn(b"Rp 11.000", r.data)
+
+    def test_scan_token_pln_memilih_kategori_tagihan(self):
+        A.ocr.tersedia = lambda: "tes"
+        A.ocr.ocr_lines = lambda im: [
+            "STRUK PEMBELIAN TOKEN PLN",
+            "ID TRX : #13823256",
+            "KWH : 450",
+            "NOMINAL : Rp 300.000,-",
+            "BIAYA ADMIN : Rp 6.000,-",
+            "TOTAL BAYAR : Rp 306.000,-",
+        ]
+        r = self.kirim(self.png())
+        self.assertIn(b"2 rincian terdeteksi", r.data)
+        self.assertIn(b'value="Tagihan" selected', r.data)
+
+    def test_scan_simpan_beberapa_transaksi_atomik(self):
+        data = {
+            "baris_aktif": ["0", "1"],
+            "baris_deskripsi": ["Uang YouTube", "Bayar listrik"],
+            "baris_nominal": ["2000000", "150000"],
+            "baris_tanggal": ["2026-11-30", "2026-11-30"],
+            "baris_jenis": ["pemasukan", "pengeluaran"],
+            "baris_kategori": ["Pemasukan", "Tagihan"],
+            "baris_rekening": ["1", "1"],
+        }
+        gagal = dict(data)
+        gagal["baris_nominal"] = ["2000000", "0"]
+        r = self.c.post("/scan/simpan", data=gagal)
+        self.assertEqual(r.status_code, 302)
+        with A.app.app_context():
+            self.assertEqual(A.db().execute("SELECT COUNT(*) FROM transaksi").fetchone()[0], 0)
+
+        r = self.c.post("/scan/simpan", data=data)
+        self.assertEqual(r.status_code, 302)
+        with A.app.app_context():
+            rows = A.db().execute("SELECT deskripsi,jenis,nominal,sumber_input FROM transaksi ORDER BY id").fetchall()
+            self.assertEqual([tuple(row) for row in rows], [
+                ("Uang YouTube", "pemasukan", 2000000, "scan"),
+                ("Bayar listrik", "pengeluaran", 150000, "scan"),
+            ])
+
+    def test_scan_gabungkan_nominal_dan_admin(self):
+        data = {
+            "baris_aktif": ["0", "1"],
+            "baris_deskripsi": ["Token PLN", "BIAYA ADMIN"],
+            "baris_nominal": ["300000", "6000"],
+            "baris_tanggal": ["2026-11-30", "2026-11-30"],
+            "baris_jenis": ["pengeluaran", "pengeluaran"],
+            "baris_kategori": ["Tagihan", "Tagihan"],
+            "baris_rekening": ["1", "1"],
+            "gabungkan": "1",
+        }
+        r = self.c.post("/scan/simpan", data=data)
+        self.assertEqual(r.status_code, 302)
+        with A.app.app_context():
+            rows = A.db().execute("SELECT deskripsi,nominal FROM transaksi").fetchall()
+            self.assertEqual([tuple(row) for row in rows], [("Token PLN + BIAYA ADMIN", 306000)])
 
     def test_scan_gagal_dan_validasi(self):
         A.ocr.tersedia = lambda: "tes"
@@ -209,6 +580,20 @@ class T(unittest.TestCase):
         r = O.parse_investasi(["Pembelian Emas", "2,5 gram", "Harga Rp 1.450.000 /gram", "Total Rp 3.625.000"]); self.assertEqual((r["jenis"], r["unit"]), ("Emas", 2.5))
         r = O.parse_investasi(["Jual", "GOTO", "Harga Rp 70", "Total Rp 700.000"]); self.assertEqual((r["tipe"], r["kode"], r["harga"], r["status"]["unit"]), ("jual", "GOTO", 70, "perkiraan"))
 
+    def test_parse_scan_jual_kripto_dengan_ticker_di_depan_unit(self):
+        import ocr_invest as O
+        r = O.parse_investasi([
+            "Review Penjualan",
+            "Kamu akan menjual",
+            "BTC 0,00019271",
+            "Harga final (per BTC) 1.828.358.673",
+            "Nilai penjualan Rp 352.343",
+            "Biaya transaksi - Rp 740",
+            "Kamu akan menerima Rp 351.603",
+        ])
+        self.assertEqual((r["tipe"], r["jenis"], r["kode"], r["unit"]), ("jual", "Kripto", "BTC", 0.00019271))
+        self.assertEqual((r["harga"], r["biaya"], r["total"]), (1828358673, 740, 352343))
+
     def test_scan_investasi_draf_dan_terapkan(self):
         A.ocr.tersedia = lambda: "tes"
         A.ocr.baca_baris = lambda data: (["BBCA", "Beli", "Lot 5", "Harga Rp 9.250", "Total Rp 4.625.000", "Fee Rp 5.000", "22 Nov 2026"], A.ocr.buka_gambar(self.png()))
@@ -219,6 +604,25 @@ class T(unittest.TestCase):
         with A.app.app_context():
             self.assertEqual(tuple(A.db().execute("SELECT t.sumber_input, t.unit, a.kode FROM trx_investasi t JOIN aset a ON a.id=t.aset_id").fetchone()), ("scan", 500.0, "BBCA"))
         self.assertIn(b"Jenis aset dan kode wajib", self.c.post("/investasi/terapkan", data=dict(tipe="beli", jenis="Saham", kode="", unit="1", harga="1", tanggal="2026-11-22"), follow_redirects=True).data)
+
+    def test_scan_jual_kripto_menampilkan_nilai_lengkap(self):
+        A.ocr.tersedia = lambda: "tes"
+        lines = [
+            "Review Penjualan",
+            "Kamu akan menjual",
+            "BTC 0,00019271",
+            "Harga final (per BTC) 1.828.358.673",
+            "Nilai penjualan Rp 352.343",
+            "Biaya transaksi - Rp 740",
+            "Kamu akan menerima Rp 351.603",
+        ]
+        import io
+        A.ocr.baca_baris = lambda data: (lines, A.ocr.buka_gambar(self.png()))
+        r = self.c.post("/investasi/scan", data={"gambar": (io.BytesIO(self.png()), "btc.png")}, content_type="multipart/form-data")
+        self.assertIn(b'value="0.00019271"', r.data)
+        self.assertIn(b'value="1,828,358,673"', r.data)
+        self.assertIn(b'value="740"', r.data)
+        self.assertIn(b"Rp 352.343", r.data)
 
     def test_reset_menghapus_investasi(self):
         a = self.aset(); self.beli(a); self.c.post("/pengaturan/reset", data=dict(konfirmasi="HAPUS"))

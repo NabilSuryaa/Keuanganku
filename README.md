@@ -30,15 +30,26 @@ Proyek ini dikembangkan sebagai bagian dari penelitian pengembangan aplikasi (*R
 | 📊 Dashboard | Menampilkan ringkasan kondisi keuangan |
 | 💸 Transaksi | Mencatat pemasukan dan pengeluaran |
 | 🤖 Klasifikasi Otomatis | Mengelompokkan transaksi menggunakan SVM |
-| 📷 Scan Struk | Membantu mengambil informasi transaksi dari gambar struk menggunakan OCR |
+| 🎙️ Input Suara | Mengisi draf transaksi dari ucapan bahasa Indonesia; hasil dan kategori tetap bisa diperiksa sebelum disimpan |
+| 📷 Scan Struk | Membaca rincian struk menjadi beberapa baris yang bisa diperiksa, disimpan terpisah, atau digabung menjadi satu transaksi |
 | 🏦 Rekening | Mengelola rekening dan saldo |
 | 🔄 Transfer | Mencatat perpindahan saldo antar rekening |
 | 📅 Anggaran | Mengatur batas pengeluaran |
 | 🎯 Tabungan | Membuat target dan mencatat kontribusi tabungan |
 | 📈 Investasi | Mencatat aset dan aktivitas investasi |
 | 🔔 Notifikasi | Memberikan informasi terkait aktivitas tertentu |
-| 📑 Riwayat | Melihat catatan transaksi |
+| 📑 Riwayat | Memfilter catatan transaksi per bulan dan mengekspor rentang tanggal pilihan ke CSV atau Excel |
 | 🧪 Penelitian | Menampilkan informasi dan log klasifikasi untuk kebutuhan evaluasi |
+
+Halaman **Riwayat** dapat difilter berdasarkan bulan, kategori, rekening, dan deskripsi. Ekspor di halaman yang sama menerima tanggal awal dan akhir manual, sehingga dapat mengambil beberapa bulan sekaligus; ekspor mencakup transaksi pemasukan/pengeluaran, transfer, serta investasi. CSV menggabungkan semua aktivitas dalam satu tabel; Excel memisahkannya ke worksheet **Transaksi**, **Transfer**, dan **Investasi**.
+
+Navigasi HP memakai bar bawah mengambang; gelembung kaca biru di latar dapat digeser dengan mouse atau sentuhan.
+
+### Input suara
+
+Di halaman **Tambah Transaksi**, pilih **Mulai bicara**, lalu ucapkan deskripsi, tanggal, nominal, dan rekening jika perlu, misalnya “makan nasi goreng sepuluh ribu pakai BCA”. Jika nama rekening cocok dengan rekening yang tersimpan, rekening otomatis dipilih dan namanya tidak dimasukkan ke deskripsi. Indikator berubah saat mikrofon aktif, suara terdeteksi, ucapan berhenti, dan draf selesai diproses. Fitur ini memakai pengenal suara yang tersedia di browser (umumnya Chrome/Edge) dan dapat memerlukan koneksi internet. Aplikasi menerima hasil teks; selalu periksa draf dan kategori sebelum menyimpan.
+
+Dashboard menonjolkan saldo gabungan seluruh rekening, dengan pemasukan, pengeluaran, dan selisih bulan terpilih sebagai ringkasan pendamping. Grafik arus kas, pengeluaran per kategori, dan transaksi terbaru ditata dalam panel terpisah. Angka saldo menghitung naik saat halaman dibuka, batang grafik tumbuh dari bawah, gelembung kaca mengambang, dan daftar riwayat masuk bertahap. Gerakan otomatis mengikuti preferensi reduced motion perangkat.
 
 ## 🧠 Machine Learning
 

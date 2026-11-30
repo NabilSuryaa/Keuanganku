@@ -1,6 +1,7 @@
 """Scan struk: OCR + penguraian merchant, tanggal, total. Foto tidak disimpan di server."""
 import io
 import re
+from difflib import SequenceMatcher
 from datetime import date, timedelta
 
 import numpy as np
@@ -16,6 +17,19 @@ SKIP_TOTAL = re.compile(r"sub\s*total|kembali|kembalian|tunai|cash|ppn|pajak|dis
 TIER_W = [(r"grand\s*total", 3), (r"total\s*(?:bayar|belanja|tagihan|harga|pembayaran)", 3), (r"\btotal\b", 3), (r"\bamount\b|\bsale\b", 2.5),
           (r"net\s*total|netto", 2), (r"jumlah(?:\s*bayar)?|tagihan|nominal|\bharga\b", 1.5)]
 NON_MERCHANT = re.compile(r"\bjl\b|jalan|telp|tel\.|npwp|www|\.com|kasir|struk|nota|\bno\b|tgl|date|tanggal|terima kasih|alamat", re.I)
+RINGKASAN_BARIS = re.compile(
+    r"^\s*(?:grand\s*total|sub\s*total|total\b|saldo(?:\s+(?:awal|akhir))?\b|"
+    r"kategori\b|ringkasan\b|rincian\s+(?:pengeluaran|pemasukan)\b|"
+    r"tunai\b|cash\b|kembalian\b|change\b|pajak\b|ppn\b|diskon\b|hemat\b|potongan\b)",
+    re.I,
+)
+RINGKASAN_BARIS_LAIN = re.compile(r"^\s*(?:pengeluaran|pemasukan)\s+lain", re.I)
+METADATA_STRUK = re.compile(
+    r"^\s*(?:id\b|id\s+trx\b|id\s+pelanggan\b|no\.?\s*(?:trx|transaksi|pelanggan|meter)\b|"
+    r"kwh\b|nama\b|trf\s*daya\b|daya\b|kode\s+token\b|token\s+number\b)",
+    re.I,
+)
+UANG_RE = re.compile(r"(?<![\d.,])(?:\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d{4,9})(?!\d)")
 BARIS_TANGGAL = re.compile(r"^\W*(tgl|tanggal|date|time|waktu|jam)\b|\b\d{1,2}\s*[A-Za-z0]{3,9}\.?\s*(19|20)\d{2}\b|\b\d{1,2}:\d{2}\b", re.I)
 DATE_RE = re.compile(r"\d{1,2}\s*[/\-.]\s*\d{1,2}\s*[/\-.]\s*\d{2,4}|\d{4}[/\-.]\d{1,2}[/\-.]\d{1,2}")
 
@@ -174,12 +188,92 @@ def parse_item(lines, merchant):
     return out
 
 
+def parse_transaksi(lines):
+    """Ambil rincian bernominal; abaikan ID dan data teknis yang bukan transaksi."""
+    hasil = []
+    jenis = "pengeluaran"
+    ringkasan = False
+    judul_pembelian = ""
+    for baris in lines:
+        match = re.search(r"\bpembelian\s+(.+)", baris, re.I)
+        if match:
+            judul_pembelian = match.group(1).strip(" :-")
+            break
+    if judul_pembelian:
+        judul_pembelian = judul_pembelian.title()
+        judul_pembelian = re.sub(r"\bPln\b", "PLN", judul_pembelian)
+
+    for baris in lines:
+        teks = perbaiki_angka(baris).strip()
+        label = re.sub(r"^\s*(?:\d+[.)\-]\s*|\d+\s+)+", "", teks)
+        if re.search(r"\bkateg\w*\s+(?:pengeluaran|pemasukan|nominal)\b", label, re.I):
+            ringkasan = True
+            continue
+        if re.search(r"\brincian\s+pemasukan\b", label, re.I):
+            jenis, ringkasan = "pemasukan", False
+            continue
+        if re.search(r"\brincian\s+pengeluaran\b", label, re.I):
+            jenis, ringkasan = "pengeluaran", False
+            continue
+        if re.search(r"^\s*(?:pemasukan|income)\s*:?\s*$", label, re.I):
+            jenis, ringkasan = "pemasukan", False
+            continue
+        if re.search(r"^\s*(?:pengeluaran|expense)\s*:?\s*$", label, re.I):
+            jenis, ringkasan = "pengeluaran", False
+            continue
+        if ringkasan:
+            continue
+        if RINGKASAN_BARIS.search(label) or RINGKASAN_BARIS_LAIN.search(label) or METADATA_STRUK.search(label):
+            continue
+
+        nominal = angka_di_baris(teks)
+        if len(nominal) != 1:
+            continue
+        deskripsi = UANG_RE.sub(" ", teks)
+        deskripsi = re.sub(r"\b(?:Rp|IDR)\.?\s*", " ", deskripsi, flags=re.I)
+        deskripsi = re.sub(r"^\s*(?:\d+[.)\-]\s*|\d+\s+)+", "", deskripsi)
+        deskripsi = re.sub(r"\s+", " ", deskripsi).strip(" .,:-")
+        if re.fullmatch(r"nominal", deskripsi, re.I):
+            deskripsi = judul_pembelian or "Transaksi"
+        if sum(c.isalpha() for c in deskripsi) < 2:
+            continue
+        hasil.append({"deskripsi": deskripsi[:200], "nominal": nominal[0], "jenis": jenis})
+    return hasil
+
+
 def parse_struk(lines):
     aturan = kategori_merchant.cocok(lines)
     merchant = aturan[0] if aturan else parse_merchant(lines); total, sumber = parse_total(lines); item = parse_item(lines, merchant)
     desk = merchant if not item else (f"{merchant} - " if merchant else "") + ", ".join(item[:3])
     return dict(baris=lines, merchant=merchant, tanggal=parse_tanggal(lines), total=total, total_sumber=sumber, item=item, deskripsi=desk[:200],
-                kategori_aturan=aturan[1] if aturan else None, kunci_aturan=aturan[2] if aturan else None, kandidat=[], yakin_total=True)
+                kategori_aturan=aturan[1] if aturan else None, kunci_aturan=aturan[2] if aturan else None, kandidat=[], yakin_total=True,
+                transaksi=parse_transaksi(lines))
+
+
+def gabungkan_transaksi_ocr(varian_lines):
+    """Gabungkan hasil OCR antargambar dengan menghapus baris yang terbaca berulang."""
+    hasil = []
+    for lines in varian_lines:
+        for item in parse_transaksi(lines):
+            nama = re.sub(r"\s+", " ", item["deskripsi"].lower()).strip()
+            duplikat = next(
+                (
+                    lama for lama in hasil
+                    if lama["jenis"] == item["jenis"]
+                    and lama["nominal"] == item["nominal"]
+                    and SequenceMatcher(
+                        None,
+                        re.sub(r"\s+", " ", lama["deskripsi"].lower()).strip(),
+                        nama,
+                    ).ratio() >= 0.82
+                ),
+                None,
+            )
+            if duplikat is None:
+                hasil.append(item)
+            elif len(item["deskripsi"]) > len(duplikat["deskripsi"]):
+                duplikat["deskripsi"] = item["deskripsi"]
+    return hasil
 
 
 def varian(im):
@@ -200,14 +294,13 @@ def varian(im):
 
 
 def baca_struk(data: bytes):
-    """Baca struk dengan beberapa varian gambar lalu voting nominal. Varian tambahan hanya dipakai jika dua pembacaan awal berbeda."""
+    """Baca semua varian gambar agar rincian yang terlewat pada satu versi dapat dipulihkan."""
     im = buka_gambar(data); per = []; skor = {}; dukung = {}
     for nama, v in varian(im):
         lines = ocr_lines(v); per.append(lines)
         for a, w in kandidat_total(lines).items():
             skor[a] = skor.get(a, 0) + w
             if w >= 1.5: dukung[a] = dukung.get(a, 0) + 1
-        if len(per) == 2 and dukung and max(dukung.values()) >= 2: break  # dua pembacaan sepakat: cukup
     terbaik = max(per, key=lambda ls: sum(c.isalnum() for l in ls for c in l))
     semua = []
     for ls in per:
@@ -217,6 +310,7 @@ def baca_struk(data: bytes):
     aturan = kategori_merchant.cocok(semua)
     if aturan: h.update(merchant=aturan[0], kategori_aturan=aturan[1], kunci_aturan=aturan[2])
     h["tanggal"] = h["tanggal"] or parse_tanggal(semua)
+    h["transaksi"] = gabungkan_transaksi_ocr(per)
     urut = sorted(skor.items(), key=lambda t: -t[1])
     h["kandidat"] = [a for a, _ in urut[:3]]
     if urut:

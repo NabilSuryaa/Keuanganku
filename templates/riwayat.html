@@ -2,20 +2,28 @@
 {% block title %}Riwayat · Keuanganku{% endblock %}
 {% block content %}
 <div class="head"><div><h1>Riwayat</h1><div class="mute sm">{{ total }} transaksi</div></div><a class="btn p" href="{{ url_for('tambah') }}">Tambah transaksi</a></div>
-<form class="card grid" method="get" style="grid-template-columns:2fr 1fr 1fr auto;align-items:end;gap:16px">
+<form class="card grid history-filter" method="get">
   <div><label for="q">Cari deskripsi</label><input id="q" name="q" class="in" value="{{ q }}"></div>
+  <div><label for="bulan">Bulan</label><input id="bulan" name="bulan" type="month" class="in" value="{{ bulan }}"></div>
   <div><label for="kategori">Kategori</label><select id="kategori" name="kategori" class="in"><option value="">Semua</option>{% for c in CATS %}<option{{ ' selected' if kat==c }}>{{ c }}</option>{% endfor %}</select></div>
   <div><label for="rekening">Rekening</label><select id="rekening" name="rekening" class="in"><option value="">Semua</option>{% for r in rekening %}<option value="{{ r.id }}"{{ ' selected' if rek==r.id }}>{{ r.nama }}</option>{% endfor %}</select></div>
-  <button class="btn" type="submit">Terapkan</button>
+  <div class="history-filter-actions"><button class="btn p" type="submit">Terapkan</button><a class="btn" href="{{ url_for('riwayat') }}">Reset</a></div>
+</form>
+<form class="card grid history-export" method="get" action="{{ url_for('riwayat_ekspor') }}">
+  <div><label for="ekspor-dari">Ekspor dari tanggal</label><input id="ekspor-dari" name="dari" type="date" class="in" required value="{{ ekspor_dari }}"></div>
+  <div><label for="ekspor-sampai">Sampai tanggal</label><input id="ekspor-sampai" name="sampai" type="date" class="in" required value="{{ ekspor_sampai }}"></div>
+  <div><label for="format-ekspor">Format file</label><select id="format-ekspor" name="format" class="in"><option value="csv">CSV</option><option value="xlsx">Excel (.xlsx)</option></select></div>
+  <button class="btn p" type="submit">Unduh ekspor</button>
+  <span class="mute xs history-export-note">Rentang tanggal bisa mencakup beberapa bulan. Ekspor mencakup transaksi, transfer, dan investasi.</span>
 </form>
 <div class="card" style="padding:12px 24px 24px;overflow-x:auto">
 {% if rows %}<table><thead><tr><th>Tanggal</th><th>Deskripsi</th><th>Kategori</th><th>Rekening</th><th class="r">Nominal</th><th>Aksi</th></tr></thead><tbody>
-{% for t in rows %}<tr><td>{{ t.tanggal }}</td><td>{{ t.deskripsi }}</td><td><span class="tag">{{ t.kategori }}</span></td><td>{{ t.rekening }}</td>
+{% for t in rows %}<tr style="--row-index:{{ loop.index0 }}"><td>{{ t.tanggal }}</td><td>{{ t.deskripsi }}</td><td><span class="tag">{{ t.kategori }}</span></td><td>{{ t.rekening }}</td>
 <td class="r {{ 'plus' if t.jenis=='pemasukan' else 'minus' }}" style="font-weight:600;white-space:nowrap">{{ '+ ' if t.jenis=='pemasukan' else '− ' }}{{ t.nominal|rp }}</td>
 <td style="white-space:nowrap"><a href="{{ url_for('edit', tid=t.id) }}" style="font-weight:600">Edit</a> · <form method="post" action="{{ url_for('hapus', tid=t.id) }}" style="display:inline" onsubmit="return confirm('Hapus transaksi ini? Saldo rekening akan diperbarui.')"><button style="all:unset;cursor:pointer;color:var(--red);font-weight:600;min-height:44px;display:inline-flex;align-items:center">Hapus</button></form></td></tr>{% endfor %}
 </tbody></table>
 <div class="row" style="padding-top:16px"><span class="mute sm">Halaman {{ page }} dari {{ pages }}</span><div style="display:flex;gap:8px">
-{% if page>1 %}<a class="btn" href="{{ url_for('riwayat', q=q, kategori=kat, rekening=rek, hal=page-1) }}">Sebelumnya</a>{% endif %}{% if page<pages %}<a class="btn p" href="{{ url_for('riwayat', q=q, kategori=kat, rekening=rek, hal=page+1) }}">Berikutnya</a>{% endif %}</div></div>
-{% else %}<div class="empty"><b>Belum ada transaksi</b><span class="mute sm">Mulai dengan menambahkan transaksi pertamamu.</span><a class="btn p" href="{{ url_for('tambah') }}">Tambah transaksi</a></div>{% endif %}
+{% if page>1 %}<a class="btn" href="{{ url_for('riwayat', q=q, kategori=kat, rekening=rek, bulan=bulan, hal=page-1) }}">Sebelumnya</a>{% endif %}{% if page<pages %}<a class="btn p" href="{{ url_for('riwayat', q=q, kategori=kat, rekening=rek, bulan=bulan, hal=page+1) }}">Berikutnya</a>{% endif %}</div></div>
+{% else %}<div class="empty"><b>{% if q or kat or rek or bulan %}Tidak ada transaksi yang cocok{% else %}Belum ada transaksi{% endif %}</b><span class="mute sm">{% if q or kat or rek or bulan %}Coba ubah filter atau pilih Reset.{% else %}Mulai dengan menambahkan transaksi pertamamu.{% endif %}</span>{% if q or kat or rek or bulan %}<a class="btn" href="{{ url_for('riwayat') }}">Reset filter</a>{% else %}<a class="btn p" href="{{ url_for('tambah') }}">Tambah transaksi</a>{% endif %}</div>{% endif %}
 </div>
 {% endblock %}

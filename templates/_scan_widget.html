@@ -1,0 +1,27 @@
+<div class="scan-widget">
+  <div class="scan-widget-heading">
+    <b>Foto struk atau pilih dari galeri</b>
+    <span class="mute sm">JPG, PNG, atau WEBP, maksimal 5 MB</span>
+  </div>
+  <div class="scan-widget-actions">
+    <form id="form-cam" action="{{ url_for('scan') }}" method="post" enctype="multipart/form-data">
+      <input id="cam" class="vh" type="file" name="struk" accept="image/*" capture="environment" onchange="this.form.submit();document.getElementById('st').hidden=false">
+      <label class="btn p" for="cam" id="btn-cam">Ambil foto</label>
+    </form>
+    <form action="{{ url_for('scan') }}" method="post" enctype="multipart/form-data">
+      <input id="gal" class="vh" type="file" name="struk" accept="image/*" onchange="this.form.submit();document.getElementById('st').hidden=false">
+      <label class="btn" for="gal">Pilih dari galeri</label>
+    </form>
+  </div>
+  <div id="st" class="mute sm" role="status" hidden>Membaca struk, mohon tunggu sebentar.</div>
+  <div id="kamera" class="scan-camera" hidden>
+    <video id="video" autoplay playsinline muted aria-label="Pratinjau kamera"></video>
+    <div class="mute sm">Posisikan struk di dalam bingkai, pastikan tulisan jelas dan cukup terang.</div>
+    <div class="scan-widget-actions">
+      <button type="button" class="btn p" id="btn-jepret">Jepret</button>
+      <button type="button" class="btn" id="btn-tutup">Tutup kamera</button>
+    </div>
+  </div>
+  <div id="kamera-info" class="warn" role="alert" hidden></div>
+  <canvas id="kanvas" hidden></canvas>
+</div>

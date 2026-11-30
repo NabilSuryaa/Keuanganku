@@ -12,7 +12,7 @@
     <div><label for="kode">Kode {{ st('kode') }}</label><input id="kode" name="kode" class="in" maxlength="20" required value="{{ d.kode or '' }}"></div>
     <div><label for="nama">Nama</label><input id="nama" name="nama" class="in" maxlength="60" value="{{ d.nama or '' }}"></div>
     <div><label for="unit">Jumlah unit ({{ d.satuan or 'unit' }}) {{ st('unit') }}</label><input id="unit" name="unit" class="in" inputmode="decimal" required value="{{ '%.8g'|format(d.unit) if d.unit is not none else '' }}"></div>
-    <div><label for="harga">Harga per unit (Rp) {{ st('harga') }}</label><input id="harga" name="harga" class="in" inputmode="decimal" required value="{{ '%.8g'|format(d.harga) if d.harga is not none else '' }}"></div>
+    <div><label for="harga">Harga per unit (Rp) {{ st('harga') }}</label><input id="harga" name="harga" class="in" inputmode="decimal" required value="{{ '{:,.0f}'.format(d.harga) if d.harga is not none else '' }}"></div>
     <div><label for="biaya">Biaya transaksi (Rp) {{ st('biaya') }}</label><input id="biaya" name="biaya" class="in" inputmode="numeric" value="{{ d.biaya|int if d.biaya else 0 }}"></div>
     <div><label for="tanggal">Tanggal</label><input id="tanggal" name="tanggal" type="date" class="in" required value="{{ tanggal }}"></div>
   </div>

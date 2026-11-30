@@ -29,7 +29,7 @@
   function kirim(file) {
     try { const dt = new DataTransfer(); dt.items.add(file); input.files = dt.files; input.form.submit(); return; } catch (_) {}
     const fd = new FormData(); fd.append(input.name || 'struk', file);
-    fetch(location.href, { method: 'POST', body: fd }).then(r => r.text()).then(h => { document.open(); document.write(h); document.close(); })
+    fetch(input.form.action || location.href, { method: 'POST', body: fd }).then(r => r.text()).then(h => { document.open(); document.write(h); document.close(); })
       .catch(() => { status.hidden = true; pesan('Gagal mengirim foto. Coba lagi atau pilih dari galeri.'); });
   }
   document.getElementById('btn-tutup').addEventListener('click', stop);
