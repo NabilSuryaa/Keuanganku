@@ -22,18 +22,23 @@ DATE_RE = re.compile(r"\d{1,2}\s*[/\-.]\s*\d{1,2}\s*[/\-.]\s*\d{2,4}|\d{4}[/\-.]
 _engine = None
 
 
+
 def _get_engine():
     global _engine
     if _engine is None:
         try:
             from rapidocr_onnxruntime import RapidOCR
             _engine = ("rapidocr", RapidOCR())
-        except Exception:
+            print("[OCR] RapidOCR berhasil dimuat", flush=True)
+        except Exception as e:
+            print(f"[OCR] RapidOCR gagal: {type(e).__name__}: {e}", flush=True)
             try:
                 import pytesseract
                 pytesseract.get_tesseract_version()
                 _engine = ("tesseract", None)
-            except Exception:
+                print("[OCR] Tesseract berhasil dimuat", flush=True)
+            except Exception as e2:
+                print(f"[OCR] Tesseract gagal: {type(e2).__name__}: {e2}", flush=True)
                 _engine = (None, None)
     return _engine
 
