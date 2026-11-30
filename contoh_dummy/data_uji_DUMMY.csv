@@ -1,0 +1,19 @@
+id_responden,deskripsi,kategori
+DUMMY-01,beli kopi,Makanan dan minuman
+DUMMY-01,isi bensin,Transportasi
+DUMMY-01,bayar wifi,Tagihan
+DUMMY-01,beli buku,Pendidikan
+DUMMY-01,uang saku,Pemasukan
+DUMMY-01,beli obat,Kesehatan
+DUMMY-02,jajan di kantin,Makanan dan minuman
+DUMMY-02,ojek online,Transportasi
+DUMMY-02,beli baju,Belanja
+DUMMY-02,nonton film,Hiburan
+DUMMY-02,beli galon,Kebutuhan rumah
+DUMMY-02,kado teman,Lainnya
+DUMMY-03,makan siang,Makanan dan minuman
+DUMMY-03,parkir,Transportasi
+DUMMY-03,bayar listrik,Tagihan
+DUMMY-03,gaji,Pemasukan
+DUMMY-03,beli sepatu,Belanja
+DUMMY-03,donasi,Lainnya

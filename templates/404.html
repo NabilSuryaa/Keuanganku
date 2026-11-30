@@ -1,0 +1,3 @@
+{% extends "base.html" %}
+{% block title %}Halaman tidak ditemukan{% endblock %}
+{% block content %}<div class="card empty"><h1>Halaman tidak ditemukan</h1><span class="mute">Alamat yang kamu buka tidak ada. Kembali ke Dashboard.</span><a class="btn p" href="{{ url_for('dashboard') }}">Ke Dashboard</a></div>{% endblock %}

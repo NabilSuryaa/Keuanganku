@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ a.kode }} · Investasi{% endblock %}
+{% block content %}
+<div class="head"><div><h1>{{ a.kode }}</h1><div class="mute sm">{{ a.jenis }} · {{ a.nama }}</div></div><a class="btn" href="{{ url_for('investasi') }}">Kembali ke Investasi</a></div>
+<div class="grid g4">
+  <div class="card"><div class="mute sm">Dimiliki</div><div class="num">{{ '%.8g'|format(a.unit) }}</div><div class="mute sm">{{ a.satuan }}</div></div>
+  <div class="card"><div class="mute sm">Modal</div><div class="num">{{ a.modal|rp }}</div></div>
+  <div class="card"><div class="mute sm">Nilai sekarang</div><div class="num">{% if a.nilai is not none %}{{ a.nilai|rp }}{% else %}-{% endif %}</div></div>
+  <div class="card"><div class="mute sm">Untung / rugi</div><div class="num {{ ('plus' if a.untung >= 0 else 'minus') if a.untung is not none }}">{% if a.untung is not none %}{{ a.untung|rp }}{% else %}-{% endif %}</div>{% if a.persen is not none and a.unit > 0 %}<div class="mute sm">{{ '%+.2f'|format(a.persen) }}%</div>{% endif %}</div>
+</div>
+<div class="grid g2">
+<section class="card col"><h2>Harga</h2>
+  {% if a.harga is not none %}<div><span class="num" style="margin:0;font-size:26px">{{ a.harga|rp }}</span> <span class="mute sm">per {{ a.satuan }}</span></div>
+  <div class="mute sm">Sumber: {{ a.sumber }}. Diperbarui: {{ a.waktu }}.{% if a.usang %} <span class="tag am">Usang</span>{% endif %}</div>{% else %}<div class="mute">Belum ada harga.</div>{% endif %}
+  {% if a.status == 'gagal' %}<div class="warn" role="alert"><b>Pembaruan harga gagal.</b> {{ a.galat }} Harga di atas adalah harga terakhir yang berhasil diperoleh (jika ada).</div>{% endif %}
+  {% if otomatis %}<form method="post" action="{{ url_for('investasi_perbarui') }}"><input type="hidden" name="aset_id" value="{{ a.id }}"><button class="btn" type="submit">Perbarui harga live</button></form>{% else %}<div class="mute sm">Jenis ini tidak punya sumber harga otomatis. Isi harga manual.</div>{% endif %}
+  <form method="post" action="{{ url_for('investasi_harga', aid=a.id) }}" style="display:flex;gap:12px;align-items:end;flex-wrap:wrap"><div style="flex:1;min-width:160px"><label for="harga">Harga manual (Rp per {{ a.satuan }})</label><input id="harga" name="harga" class="in" inputmode="decimal" required></div><button class="btn p" type="submit">Simpan harga</button></form></section>
+<section class="card" style="overflow-x:auto"><h2 style="margin-bottom:8px">Riwayat transaksi</h2>
+{% if trx %}<table><thead><tr><th>Tanggal</th><th>Jenis</th><th class="r">Unit</th><th class="r">Harga</th><th class="r">Biaya</th><th></th></tr></thead><tbody>
+{% for t in trx %}<tr><td>{{ t.tanggal }}</td><td><span class="tag {{ 'ok' if t.tipe=='beli' else 'am' }}">{{ t.tipe|capitalize }}</span>{% if t.sumber_input=='scan' %} <span class="tag">Scan</span>{% endif %}</td><td class="r">{{ '%.8g'|format(t.unit) }}</td><td class="r">{{ t.harga|rp }}</td><td class="r">{{ t.biaya|rp }}</td>
+<td><form method="post" action="{{ url_for('investasi_trx_hapus', tid=t.id) }}" onsubmit="return confirm('Hapus transaksi ini?')"><button style="all:unset;cursor:pointer;color:var(--red);font-weight:600;min-height:44px;display:inline-flex;align-items:center">Hapus</button></form></td></tr>{% endfor %}</tbody></table>
+{% else %}<div class="empty mute">Belum ada transaksi.</div>{% endif %}</section></div>
+{% if not trx %}<form method="post" action="{{ url_for('investasi_aset_hapus', aid=a.id) }}" onsubmit="return confirm('Hapus aset ini?')"><button class="btn d" type="submit">Hapus aset</button></form>{% endif %}
+{% endblock %}

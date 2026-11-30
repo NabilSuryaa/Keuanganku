@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}Lainnya · Keuanganku{% endblock %}
+{% block content %}
+<div><h1>Lainnya</h1></div>
+<div class="card" style="padding:4px 24px">{% for ep, t in [('anggaran','Anggaran'),('tabungan','Tabungan'),('investasi','Investasi'),('notifikasi','Notifikasi'),('penelitian','Penelitian'),('pengaturan','Pengaturan')] %}<a href="{{ url_for(ep) }}" class="tx" style="text-decoration:none;color:inherit;min-height:52px"><b>{{ t }}</b><span aria-hidden="true">›</span></a>{% endfor %}</div>
+{% endblock %}

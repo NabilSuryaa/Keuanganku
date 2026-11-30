@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Tabungan · Keuanganku{% endblock %}
+{% block content %}
+<div><h1>Tabungan</h1><div class="mute sm">Target dan progres tabungan. Pencatatan ini terpisah dari saldo rekening.</div></div>
+<div class="grid g3">{% for t in st %}<div class="card col"><div class="row"><b>{{ t.nama }}</b><span class="tag {{ 'ok' if t.tercapai }}">{{ 'Tercapai' if t.tercapai else 'Berjalan' }}</span></div>
+<div><div class="mute xs">Terkumpul</div><div class="num" style="margin-top:2px">{{ t.terkumpul|rp }}</div></div><div class="bar"><i style="width:{{ t.persen }}%"></i></div>
+<div class="row mute sm"><span>Target {{ t.target|rp }}</span><span>{{ t.persen }}%</span></div>{% if t.tenggat %}<div class="mute sm">Tenggat: {{ t.tenggat }}</div>{% endif %}</div>
+{% else %}<div class="card empty" style="grid-column:1/-1"><b>Belum ada target</b><span class="mute sm">Buat target tabungan pertamamu di bawah.</span></div>{% endfor %}</div>
+<div class="grid g2">
+<form class="card col" method="post"><input type="hidden" name="aksi" value="target"><h2>Target baru</h2>
+<div><label for="nama">Nama tujuan</label><input id="nama" name="nama" class="in" maxlength="60" required></div>
+<div><label for="target">Target nominal (Rp)</label><input id="target" name="target" class="in" inputmode="numeric" data-rupiah required></div>
+<div><label for="tenggat">Tenggat (opsional)</label><input id="tenggat" name="tenggat" type="date" class="in"></div>
+<div><button class="btn p" type="submit">Simpan target</button></div></form>
+<form class="card col" method="post"><input type="hidden" name="aksi" value="dana"><h2>Tambah dana</h2>
+<div><label for="target_id">Target</label><select id="target_id" name="target_id" class="in" required>{% for t in st %}<option value="{{ t.id }}">{{ t.nama }}</option>{% endfor %}</select></div>
+<div><label for="jumlah">Jumlah (Rp)</label><input id="jumlah" name="jumlah" class="in" inputmode="numeric" data-rupiah required></div>
+<div><button class="btn p" type="submit">Simpan dana</button></div></form></div>
+{% endblock %}

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Edit Transaksi · Keuanganku{% endblock %}
+{% block content %}
+<div><h1>Edit transaksi</h1><div class="mute sm">Ubah data transaksi. Saldo rekening ikut diperbarui.</div></div>
+<form method="post" class="card col" style="max-width:640px">
+  <div><label for="deskripsi">Deskripsi transaksi</label><input id="deskripsi" name="deskripsi" class="in" maxlength="200" required value="{{ t.deskripsi }}"></div>
+  <div class="grid g2" style="gap:16px">
+    <div><label for="nominal">Nominal (Rp)</label><input id="nominal" name="nominal" class="in" inputmode="numeric" data-rupiah required value="{{ t.nominal }}"></div>
+    <div><label for="rekening_id">Rekening</label><select id="rekening_id" name="rekening_id" class="in">{% for r in rekening %}<option value="{{ r.id }}"{{ ' selected' if r.id==t.rekening_id }}>{{ r.nama }}</option>{% endfor %}</select></div>
+    <div><label for="tanggal">Tanggal</label><input id="tanggal" name="tanggal" type="date" class="in" required value="{{ t.tanggal }}"></div>
+    <div><label for="jenis">Jenis</label><select id="jenis" name="jenis" class="in"><option value="pengeluaran"{{ ' selected' if t.jenis=='pengeluaran' }}>Pengeluaran</option><option value="pemasukan"{{ ' selected' if t.jenis=='pemasukan' }}>Pemasukan</option></select></div>
+  </div>
+  <div><label for="kategori">Kategori</label><select id="kategori" name="kategori" class="in">{% for c in CATS %}<option{{ ' selected' if c==t.kategori }}>{{ c }}</option>{% endfor %}</select></div>
+  <div style="display:flex;gap:12px;flex-wrap:wrap"><button class="btn p" type="submit">Simpan perubahan</button><a class="btn" href="{{ url_for('riwayat') }}">Batal</a></div>
+</form>
+<form method="post" action="{{ url_for('hapus', tid=t.id) }}" onsubmit="return confirm('Hapus transaksi ini?')"><button class="btn d" type="submit">Hapus transaksi</button></form>
+{% endblock %}

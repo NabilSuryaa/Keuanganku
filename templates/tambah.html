@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Tambah Transaksi · Keuanganku{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Tambah Transaksi</h1><div class="mute sm">Tulis deskripsi singkat, sistem menebak kategorinya.</div></div><a class="btn" href="{{ url_for('scan') }}">Scan struk dengan kamera</a></div>
+<form id="form-tambah" method="post" class="grid gm" autocomplete="off">
+<div class="card col">
+  <div><label for="deskripsi">Deskripsi transaksi</label><input id="deskripsi" name="deskripsi" class="in" maxlength="200" required placeholder="contoh: beli nasi goreng" value="{{ form.get('deskripsi','') }}"></div>
+  <div class="grid g2" style="gap:16px">
+    <div><label for="nominal">Nominal (Rp)</label><input id="nominal" name="nominal" class="in" inputmode="numeric" data-rupiah required value="{{ form.get('nominal','') }}"></div>
+    <div><label for="rekening_id">Rekening</label><select id="rekening_id" name="rekening_id" class="in" required>{% for r in rekening %}<option value="{{ r.id }}"{{ ' selected' if form.get('rekening_id','')|string == r.id|string }}>{{ r.nama }}</option>{% endfor %}</select></div>
+    <div><label for="tanggal">Tanggal</label><input id="tanggal" name="tanggal" type="date" class="in" required value="{{ form.get('tanggal', today) }}"></div>
+    <div><label for="jenis">Jenis</label><select id="jenis" name="jenis" class="in"><option value="otomatis">Otomatis</option><option value="pengeluaran">Pengeluaran</option><option value="pemasukan">Pemasukan</option></select></div>
+  </div>
+  <div><label for="kategori">Kategori final (bisa dikoreksi)</label><select id="kategori" name="kategori" class="in" required><option value="">Pilih kategori</option>{% for c in CATS %}<option{{ ' selected' if form.get('kategori')==c }}>{{ c }}</option>{% endfor %}</select><div class="mute xs" style="margin-top:8px">Terisi otomatis dari prediksi. Ubah jika kurang tepat.</div></div>
+  <input type="hidden" id="f-prediksi" name="prediksi"><input type="hidden" id="f-keyakinan" name="keyakinan"><input type="hidden" id="f-durasi" name="durasi_ms">
+  <div style="display:flex;gap:12px;flex-wrap:wrap"><button class="btn p" type="submit">Simpan transaksi</button><a class="btn" href="{{ url_for('dashboard') }}">Batal</a></div>
+</div>
+<aside class="card col" id="prediksi-box" data-min="{{ CONF_MIN }}" aria-live="polite" hidden>
+  <h2>Prediksi kategori</h2>
+  <div><span class="chip" data-role="chip"></span></div>
+  <div style="display:flex;align-items:baseline;gap:10px"><span class="num" style="margin:0;font-size:40px" data-role="pct"></span><span class="mute sm">keyakinan model</span></div>
+  <div class="bar"><i data-role="bar" style="width:0"></i></div>
+  <div class="mute sm">Kemungkinan lain: <span data-role="alts"></span></div>
+  <div class="warn" data-role="warn" hidden><b>Keyakinan rendah.</b> Sistem tidak memaksakan kategori, pilih yang benar di kolom kategori.</div>
+  <div class="mute sm" data-role="status"></div>
+</aside>
+</form>
+{% endblock %}

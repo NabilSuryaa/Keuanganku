@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Draf Investasi · Keuanganku{% endblock %}
+{% macro st(k) %}{% set v = d.status.get(k, 'kosong') %}<span class="tag {{ 'ok' if v=='terbaca' else 'am' if v=='perkiraan' else 'no' }}">{{ {'terbaca':'Terbaca','perkiraan':'Perkiraan','kosong':'Tidak terbaca'}[v] }}</span>{% endmacro %}
+{% block content %}
+<div class="head"><div><h1>Periksa hasil scan</h1><div class="mute sm">Cocokkan setiap kolom dengan screenshot, ubah yang salah, lalu terapkan.</div></div><a class="btn" href="{{ url_for('investasi_scan') }}">Scan ulang</a></div>
+<div class="grid gm">
+<form class="card col" method="post" action="{{ url_for('investasi_terapkan') }}" autocomplete="off">
+  <div class="warn">Kolom bertanda <b>Perkiraan</b> dihitung dari kolom lain, dan <b>Tidak terbaca</b> perlu kamu isi. Pastikan sesuai screenshot sebelum menerapkan.</div>
+  <div class="grid g2" style="gap:16px">
+    <div><label for="tipe">Transaksi {{ st('tipe') }}</label><select id="tipe" name="tipe" class="in"><option value="beli"{{ ' selected' if d.tipe=='beli' }}>Beli</option><option value="jual"{{ ' selected' if d.tipe=='jual' }}>Jual</option></select></div>
+    <div><label for="jenis">Jenis aset {{ st('jenis') }}</label><select id="jenis" name="jenis" class="in">{% for j in ['Saham','Reksa dana','Obligasi','Emas','Kripto','Lainnya'] %}<option{{ ' selected' if d.jenis==j or (not d.jenis and j=='Lainnya') }}>{{ j }}</option>{% endfor %}</select></div>
+    <div><label for="kode">Kode {{ st('kode') }}</label><input id="kode" name="kode" class="in" maxlength="20" required value="{{ d.kode or '' }}"></div>
+    <div><label for="nama">Nama</label><input id="nama" name="nama" class="in" maxlength="60" value="{{ d.nama or '' }}"></div>
+    <div><label for="unit">Jumlah unit ({{ d.satuan or 'unit' }}) {{ st('unit') }}</label><input id="unit" name="unit" class="in" inputmode="decimal" required value="{{ '%.8g'|format(d.unit) if d.unit is not none else '' }}"></div>
+    <div><label for="harga">Harga per unit (Rp) {{ st('harga') }}</label><input id="harga" name="harga" class="in" inputmode="decimal" required value="{{ '%.8g'|format(d.harga) if d.harga is not none else '' }}"></div>
+    <div><label for="biaya">Biaya transaksi (Rp) {{ st('biaya') }}</label><input id="biaya" name="biaya" class="in" inputmode="numeric" value="{{ d.biaya|int if d.biaya else 0 }}"></div>
+    <div><label for="tanggal">Tanggal</label><input id="tanggal" name="tanggal" type="date" class="in" required value="{{ tanggal }}"></div>
+  </div>
+  {% if d.total is not none %}<div class="mute sm">Total di screenshot: {{ d.total|rp }} {{ st('total') }}. Total harus mendekati unit × harga ± biaya.</div>{% endif %}
+  <div style="display:flex;gap:12px;flex-wrap:wrap"><button class="btn p" type="submit">Terapkan ke Investasi</button><a class="btn" href="{{ url_for('investasi') }}">Batal</a></div>
+</form>
+<div class="col"><aside class="card col"><h2>Screenshot</h2><img src="{{ foto }}" alt="Screenshot yang dipindai" style="max-width:100%;border-radius:12px"><details><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600">Teks hasil pembacaan</summary><pre style="white-space:pre-wrap;font-size:12px;margin:0">{{ d.baris|join('\n') }}</pre></details></aside></div>
+</div>
+{% endblock %}

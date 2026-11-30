@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Investasi · Keuanganku{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Investasi</h1><div class="mute sm">Portofolio aset. Pencatatan ini terpisah dari saldo rekening.</div></div>
+<div style="display:flex;gap:12px;flex-wrap:wrap"><a class="btn" href="{{ url_for('investasi_scan') }}">Scan screenshot pembelian</a><form method="post" action="{{ url_for('investasi_perbarui') }}"><button class="btn p" type="submit">Perbarui harga</button></form></div></div>
+<div class="grid g4">
+  <div class="card"><div class="mute sm">Modal aset yang dimiliki</div><div class="num">{{ r.modal|rp }}</div></div>
+  <div class="card"><div class="mute sm">Nilai sekarang</div><div class="num">{{ r.nilai|rp }}</div></div>
+  <div class="card"><div class="mute sm">Untung / rugi belum terealisasi</div><div class="num {{ 'plus' if r.untung >= 0 else 'minus' }}">{{ r.untung|rp }}</div>{% if r.persen is not none %}<div class="mute sm">{{ '%+.2f'|format(r.persen) }}%</div>{% endif %}</div>
+  <div class="card"><div class="mute sm">Untung / rugi terealisasi</div><div class="num {{ 'plus' if r.real >= 0 else 'minus' }}">{{ r.real|rp }}</div></div>
+</div>
+{% if r.tanpa_harga %}<div class="warn">{{ r.tanpa_harga }} aset belum punya harga, jadi belum masuk ke nilai sekarang. Buka aset itu lalu isi harga manual, atau tekan Perbarui harga untuk saham, kripto, dan emas.</div>{% endif %}
+<div class="grid gm">
+<section class="card" style="overflow-x:auto" aria-labelledby="h-aset"><h2 id="h-aset" style="margin-bottom:8px">Aset</h2>
+{% if p %}<table><thead><tr><th>Aset</th><th class="r">Unit</th><th class="r">Harga</th><th class="r">Nilai</th><th class="r">Untung / rugi</th></tr></thead><tbody>
+{% for a in p %}<tr><td><a href="{{ url_for('investasi_detail', aid=a.id) }}" style="font-weight:600;color:inherit">{{ a.kode }}</a><div class="mute xs">{{ a.jenis }} · {{ a.nama }}</div></td>
+<td class="r">{{ '%.8g'|format(a.unit) }} <span class="mute xs">{{ a.satuan }}</span></td>
+<td class="r">{% if a.harga is not none %}{{ a.harga|rp }}<div class="xs">{% if a.status=='gagal' %}<span class="tag no">Gagal diperbarui</span>{% elif a.usang %}<span class="tag am">Usang</span>{% elif a.status=='manual' %}<span class="tag">Manual</span>{% else %}<span class="tag ok">Live</span>{% endif %}</div>{% else %}<span class="mute">Belum ada</span>{% endif %}</td>
+<td class="r">{% if a.nilai is not none %}{{ a.nilai|rp }}{% else %}-{% endif %}</td>
+<td class="r {{ ('plus' if a.untung >= 0 else 'minus') if a.untung is not none }}" style="font-weight:600">{% if a.untung is not none and a.unit > 0 %}{{ a.untung|rp }}<div class="xs">{{ '%+.2f'|format(a.persen) }}%</div>{% else %}-{% endif %}</td></tr>{% endfor %}</tbody></table>
+{% else %}<div class="empty"><b>Belum ada aset</b><span class="mute sm">Tambahkan aset di samping, atau scan screenshot pembelian.</span></div>{% endif %}</section>
+<div class="col">
+<section class="card col" aria-labelledby="h-dist"><h2 id="h-dist">Distribusi aset</h2>
+{% for k, v, pct in r.dist %}<div><div class="row sm" style="margin-bottom:6px"><span>{{ k }}</span><span class="mute">{{ '%.0f'|format(pct) }}%</span></div><div class="bar"><i style="width:{{ pct|round|int }}%"></i></div></div>{% else %}<div class="mute sm">Belum ada aset yang dimiliki.</div>{% endfor %}</section>
+<label class="card" style="display:flex;gap:10px;align-items:center;min-height:44px;margin:0"><input type="checkbox" id="auto" style="width:22px;height:22px"> Perbarui harga otomatis tiap 5 menit</label>
+</div></div>
+<div class="grid g2">
+<form class="card col" method="post" action="{{ url_for('investasi_aset') }}"><h2>Tambah aset</h2>
+  <div><label for="jenis">Jenis</label><select id="jenis" name="jenis" class="in">{% for j in ['Saham','Reksa dana','Obligasi','Emas','Kripto','Lainnya'] %}<option>{{ j }}</option>{% endfor %}</select></div>
+  <div><label for="kode">Kode atau nama singkat</label><input id="kode" name="kode" class="in" maxlength="20" required placeholder="BBCA, BTC, EMAS, ORI023"></div>
+  <div><label for="nama">Nama lengkap (opsional)</label><input id="nama" name="nama" class="in" maxlength="60"></div>
+  <div class="mute xs">Harga otomatis tersedia untuk saham (kode BEI), kripto (BTC, ETH, dan lainnya), dan emas. Jenis lain diisi manual.</div>
+  <div><button class="btn p" type="submit">Simpan aset</button></div></form>
+<form class="card col" method="post" action="{{ url_for('investasi_transaksi') }}"><h2>Catat beli atau jual</h2>
+  <div><label for="aset_id">Aset</label><select id="aset_id" name="aset_id" class="in" required>{% for a in aset_opsi %}<option value="{{ a.id }}">{{ a.kode }} ({{ a.jenis }})</option>{% endfor %}</select></div>
+  <div class="grid g2" style="gap:16px"><div><label for="tipe">Transaksi</label><select id="tipe" name="tipe" class="in"><option value="beli">Beli</option><option value="jual">Jual</option></select></div>
+  <div><label for="tanggal">Tanggal</label><input id="tanggal" name="tanggal" type="date" class="in" value="{{ today }}" required></div>
+  <div><label for="unit">Jumlah unit</label><input id="unit" name="unit" class="in" inputmode="decimal" required></div>
+  <div><label for="harga">Harga per unit (Rp)</label><input id="harga" name="harga" class="in" inputmode="decimal" required></div></div>
+  <div><label for="biaya">Biaya transaksi (Rp)</label><input id="biaya" name="biaya" class="in" inputmode="numeric" data-rupiah value="Rp 0"></div>
+  <div class="mute xs">Saham: jumlah dalam lembar (1 lot = 100 lembar).</div>
+  <div><button class="btn p" type="submit">Simpan transaksi</button></div></form></div>
+<script>(function(){var c=document.getElementById('auto'),k='invAuto',t;try{c.checked=localStorage.getItem(k)==='1'}catch(e){}
+function jalan(){clearInterval(t);if(c.checked)t=setInterval(function(){fetch('{{ url_for("investasi_perbarui") }}',{method:'POST'}).then(function(){location.reload()})},300000)}
+c.addEventListener('change',function(){try{localStorage.setItem(k,c.checked?'1':'0')}catch(e){}jalan()});jalan()})();</script>
+{% endblock %}

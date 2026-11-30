@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Scan Struk · Keuanganku{% endblock %}
+{% block content %}
+<div><h1>Scan Struk</h1><div class="mute sm">Foto struk, sistem membaca total dan menebak kategorinya.</div></div>
+{% if not mesin %}<div class="warn"><b>OCR belum terpasang di komputer ini.</b> Jalankan <code>python -m pip install -r requirements-ocr.txt</code> lalu mulai ulang aplikasi. Jika gagal (misalnya versi Python terlalu baru), pasang Tesseract OCR dan <code>pip install pytesseract</code>. Sementara itu kamu tetap bisa <a href="{{ url_for('tambah') }}">mengisi transaksi manual</a>.</div>{% endif %}
+{% if gagal %}<div class="warn" role="alert"><b>Teks tidak terbaca.</b> Pastikan struk datar, cukup terang, dan tulisan terlihat jelas, lalu foto ulang. Atau <a href="{{ url_for('tambah') }}">isi manual</a>.</div>{% endif %}
+<div class="grid gm">
+<div class="card drop">
+  <b style="font:600 18px Inter">Foto struk atau pilih dari galeri</b><div class="mute sm">JPG, PNG, atau WEBP, maksimal 5 MB</div>
+  <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center">
+    <form id="form-cam" method="post" enctype="multipart/form-data"><input id="cam" class="vh" type="file" name="struk" accept="image/*" capture="environment" onchange="this.form.submit();document.getElementById('st').hidden=false"><label class="btn p" for="cam" id="btn-cam">Ambil foto</label></form>
+    <form method="post" enctype="multipart/form-data"><input id="gal" class="vh" type="file" name="struk" accept="image/*" onchange="this.form.submit();document.getElementById('st').hidden=false"><label class="btn" for="gal">Pilih dari galeri</label></form>
+  </div>
+  <div id="st" class="mute sm" role="status" hidden>Membaca struk, mohon tunggu sebentar.</div>
+  <div id="kamera" class="col" style="width:100%;max-width:520px;align-items:center" hidden>
+    <video id="video" autoplay playsinline muted aria-label="Pratinjau kamera" style="width:100%;border-radius:16px;background:#0B1220;max-height:60vh"></video>
+    <div class="mute sm">Posisikan struk di dalam bingkai, pastikan tulisan jelas dan cukup terang.</div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center"><button type="button" class="btn p" id="btn-jepret">Jepret</button><button type="button" class="btn" id="btn-tutup">Tutup kamera</button></div>
+  </div>
+  <div id="kamera-info" class="warn" role="alert" hidden></div>
+  <canvas id="kanvas" hidden></canvas>
+</div>
+<aside class="card col"><h2>Cara kerja</h2>
+<div><b>1. Foto struk.</b><div class="mute sm">Pastikan tulisan terlihat jelas dan tidak terpotong.</div></div>
+<div><b>2. Sistem membaca.</b><div class="mute sm">Merchant, tanggal, total, lalu menebak kategori.</div></div>
+<div><b>3. Kamu setujui.</b><div class="mute sm">Cek hasilnya, ubah jika perlu, lalu simpan.</div></div>
+<div class="mute xs">Foto tidak disimpan di server. Transaksi baru tersimpan setelah kamu menyetujuinya.</div></aside>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='scan.js') }}" defer></script>{% endblock %}

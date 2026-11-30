@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.db
+*.sqlite
+*.sqlite3
+.env
+venv/
+.venv/
+env/
+dataset_sesuai_kategori_aplikasi_550.csv
+desktop.ini
+results/
+models/*sebelum_perbaikan*

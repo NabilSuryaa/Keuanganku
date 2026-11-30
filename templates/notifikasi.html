@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Notifikasi · Keuanganku{% endblock %}
+{% block content %}
+<div><h1>Notifikasi</h1><div class="mute sm">Peringatan anggaran, target tabungan, dan prediksi berkeyakinan rendah.</div></div>
+<div class="card">{% for k, t, s, ep in notif %}<a href="{{ url_for(ep) }}" class="tx" style="text-decoration:none;color:inherit;align-items:flex-start"><div><b>{{ t }}</b><div class="mute sm">{{ s }}</div></div><span class="tag {{ k }}">{{ {'no':'Penting','am':'Perhatian','ok':'Selesai'}[k] }}</span></a>
+{% else %}<div class="empty"><b>Tidak ada notifikasi</b><span class="mute sm">Semua anggaran aman dan belum ada target yang tercapai.</span></div>{% endfor %}</div>
+{% endblock %}

@@ -1,0 +1,19 @@
+{
+  "model": "SVM (LinearSVC, terkalibrasi)",
+  "labels": [
+    "Belanja",
+    "Hiburan",
+    "Kebutuhan rumah",
+    "Kesehatan",
+    "Lainnya",
+    "Makanan dan minuman",
+    "Pemasukan",
+    "Pendidikan",
+    "Tagihan",
+    "Transportasi"
+  ],
+  "n_train": 2726,
+  "n_test": 682,
+  "split": "grup (StratifiedGroupKFold)",
+  "fitur": "TF-IDF kata 1-2 gram + karakter 2-5 gram"
+}

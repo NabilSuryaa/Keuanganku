@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · Keuanganku{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Dashboard</h1><div class="mute sm">Ringkasan keuangan bulan {{ bulan }}</div></div>
+<form method="get"><label for="bulan" class="xs" style="position:absolute;left:-9999px">Periode</label><select id="bulan" name="bulan" class="in" style="width:190px" onchange="this.form.submit()">{% for b in bulan_list %}<option value="{{ b }}"{{ ' selected' if b == bulan }}>{{ b }}</option>{% endfor %}</select><noscript><button class="btn">Tampilkan</button></noscript></form></div>
+<div class="grid g4">
+  <div class="card"><div class="mute sm">Total saldo</div><div class="num">{{ total|rp }}</div></div>
+  <div class="card"><div class="mute sm">Pemasukan</div><div class="num plus">{{ masuk|rp }}</div></div>
+  <div class="card"><div class="mute sm">Pengeluaran</div><div class="num minus">{{ keluar|rp }}</div></div>
+  <div class="card"><div class="mute sm">Selisih</div><div class="num" style="color:var(--pri)">{{ (masuk-keluar)|rp }}</div></div>
+</div>
+<div class="grid gm">
+  <section class="card col" aria-labelledby="h-kat"><h2 id="h-kat">Pengeluaran per kategori</h2>
+  {% for k in kat %}<div><div class="row sm" style="margin-bottom:6px;font-weight:500"><span>{{ k.kategori }}</span><span class="mute">{{ k.total|rp }}</span></div><div class="bar"><i style="width:{{ (k.total*100/maxk)|round|int }}%"></i></div></div>
+  {% else %}<div class="empty"><b>Belum ada pengeluaran bulan ini</b><a class="btn p" href="{{ url_for('tambah') }}">Tambah transaksi</a></div>{% endfor %}</section>
+  <section class="card" aria-labelledby="h-rec"><h2 id="h-rec" style="margin-bottom:8px">Transaksi terbaru</h2>
+  {% for t in recent %}<div class="tx"><div><div style="font-weight:500">{{ t.deskripsi }}</div><div class="mute xs">{{ t.kategori }} · {{ t.rekening }}</div></div><b class="{{ 'plus' if t.jenis=='pemasukan' else 'minus' }}">{{ '+ ' if t.jenis=='pemasukan' else '− ' }}{{ t.nominal|rp|replace('− ','') }}</b></div>
+  {% else %}<div class="empty mute">Belum ada transaksi.</div>{% endfor %}</section>
+</div>
+{% endblock %}

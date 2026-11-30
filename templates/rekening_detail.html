@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ r.nama }} · Keuanganku{% endblock %}
+{% block content %}
+<div class="head"><div><h1>{{ r.nama }}</h1><div class="mute sm">{{ r.jenis }}{{ ' · rekening utama' if r.utama }}</div></div><a class="btn" href="{{ url_for('rekening') }}">Kembali ke Rekening</a></div>
+<div class="card hero"><div class="mute sm">Saldo</div><div class="num" style="font-size:36px">{{ r.saldo|rp }}</div></div>
+<div class="card" style="overflow-x:auto"><h2 style="margin-bottom:8px">Riwayat transaksi</h2>
+{% if rows %}<table><thead><tr><th>Tanggal</th><th>Deskripsi</th><th>Kategori</th><th class="r">Nominal</th></tr></thead><tbody>{% for t in rows %}<tr><td>{{ t.tanggal }}</td><td>{{ t.deskripsi }}</td><td><span class="tag">{{ t.kategori }}</span></td><td class="r {{ 'plus' if t.jenis=='pemasukan' else 'minus' }}" style="font-weight:600">{{ '+ ' if t.jenis=='pemasukan' else '− ' }}{{ t.nominal|rp }}</td></tr>{% endfor %}</tbody></table>
+{% else %}<div class="empty mute">Belum ada transaksi di rekening ini.</div>{% endif %}</div>
+<form method="post" action="{{ url_for('rekening_hapus', rid=r.id) }}" onsubmit="return confirm('Hapus rekening {{ r.nama }}?')"><button class="btn d" type="submit">Hapus rekening</button></form>
+{% endblock %}

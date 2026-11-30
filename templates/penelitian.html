@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Penelitian · Keuanganku{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Penelitian</h1><div class="mute sm">Log klasifikasi dari pemakaian aplikasi. Terpisah dari data keuangan.</div></div><a class="btn p" href="{{ url_for('ekspor') }}">Ekspor CSV</a></div>
+<div class="grid g4">
+  <div class="card"><div class="mute sm">Transaksi diklasifikasi</div><div class="num">{{ s.n }}</div></div>
+  <div class="card"><div class="mute sm">Prediksi diterima tanpa koreksi</div><div class="num" style="color:var(--pri)">{{ ('%.1f'|format(s.acc*100) ~ '%') if s.n else '-' }}</div></div>
+  <div class="card"><div class="mute sm">Rata-rata waktu input</div><div class="num">{{ ('%.1f'|format(s.dur/1000) ~ ' dtk') if s.dur else '-' }}</div></div>
+  <div class="card"><div class="mute sm">Rata-rata keyakinan model</div><div class="num">{{ ('%.0f'|format(s.conf*100) ~ '%') if s.n else '-' }}</div></div>
+</div>
+<div class="grid g2">
+<div class="card" style="overflow-x:auto"><h2 style="margin-bottom:8px">Per kategori final</h2>
+{% if per %}<table><thead><tr><th>Kategori</th><th class="r">Jumlah</th><th class="r">Dikoreksi</th></tr></thead><tbody>{% for p in per %}<tr><td>{{ p.k }}</td><td class="r">{{ p.n }}</td><td class="r">{{ p.koreksi }}</td></tr>{% endfor %}</tbody></table>{% else %}<div class="empty mute">Belum ada data. Tambahkan transaksi lewat halaman Tambah Transaksi.</div>{% endif %}</div>
+<div class="card col"><h2>Model yang dipakai</h2><div>{{ info.model }}</div><div class="mute sm">Dilatih pada {{ info.n_train }} data, diuji pada {{ info.n_test }} data. Dataset latih bersifat sintetis. Hasil di atas berasal dari pemakaian nyata aplikasi, bukan dari dataset latih.</div></div>
+</div>
+{% endblock %}

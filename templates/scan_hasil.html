@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Hasil Scan · Keuanganku{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Hasil scan</h1><div class="mute sm">Periksa hasil pembacaan sebelum menyimpan.</div></div><a class="btn" href="{{ url_for('scan') }}">Scan ulang</a></div>
+<div class="grid gm">
+<form class="card col" method="post" action="{{ url_for('tambah') }}" autocomplete="off">
+  <input type="hidden" name="sumber_input" value="scan"><input type="hidden" name="metode" value="{{ 'aturan' if aturan else 'model' }}"><input type="hidden" name="prediksi" value="{{ kat or '' }}"><input type="hidden" name="keyakinan" value="{{ conf if conf is not none else '' }}">
+  {% if h.kandidat|length > 1 or (h.kandidat and not h.yakin_total) %}<div class="warn" role="alert"><b>{{ "Pembacaan total berbeda-beda." if h.kandidat|length > 1 else "Total hanya terbaca dari satu pembacaan." }}</b> Pastikan sesuai struk, atau pilih:
+    {% for a in h.kandidat %}<button type="button" class="btn" style="min-height:44px;margin:4px 4px 0 0" onclick="var n=document.getElementById('nominal');n.value='{{ a }}';n.dispatchEvent(new Event('input'))">{{ a|rp }}</button>{% endfor %}</div>{% endif %}
+  {% if h.total is none %}<div class="warn">Total tidak ditemukan. Isi nominal secara manual.</div>{% elif h.total_sumber == 'terbesar' %}<div class="warn">Total diperkirakan dari angka terbesar di struk. Periksa nominalnya.</div>{% endif %}
+  {% if not h.tanggal %}<div class="warn">Tanggal tidak terbaca, dipakai tanggal hari ini. Ubah jika perlu.</div>{% endif %}
+  <div><label for="desk-scan">Merchant dan deskripsi</label><input id="desk-scan" name="deskripsi" class="in" maxlength="200" required value="{{ h.deskripsi }}"></div>
+  <div class="grid g2" style="gap:16px">
+    <div><label for="nominal">Total (Rp)</label><input id="nominal" name="nominal" class="in" inputmode="numeric" data-rupiah required value="{{ h.total if h.total is not none else '' }}"></div>
+    <div><label for="tanggal">Tanggal</label><input id="tanggal" name="tanggal" type="date" class="in" required value="{{ tanggal }}"></div>
+    <div><label for="rekening_id">Rekening</label><select id="rekening_id" name="rekening_id" class="in" required>{% for r in rekening %}<option value="{{ r.id }}">{{ r.nama }}</option>{% endfor %}</select></div>
+    <div><label for="jenis">Jenis</label><select id="jenis" name="jenis" class="in"><option value="otomatis">Otomatis</option><option value="pengeluaran">Pengeluaran</option><option value="pemasukan">Pemasukan</option></select></div>
+  </div>
+  <div><label for="kategori">Kategori final (bisa dikoreksi)</label><select id="kategori" name="kategori" class="in" required><option value="">Pilih kategori</option>{% for c in CATS %}<option{{ ' selected' if kat == c and not rendah }}>{{ c }}</option>{% endfor %}</select></div>
+  <div style="display:flex;gap:12px;flex-wrap:wrap"><button class="btn p" type="submit">Setujui dan simpan</button><a class="btn" href="{{ url_for('scan') }}">Batal</a></div>
+</form>
+<div class="col">
+  <aside class="card col"><h2>Prediksi kategori</h2>
+  {% if kat %}<div><span class="chip">{{ kat }}</span></div><div style="display:flex;align-items:baseline;gap:10px"><span class="num" style="margin:0;font-size:40px">{{ (conf*100)|round|int }}%</span><span class="mute sm">keyakinan model</span></div><div class="bar"><i style="width:{{ (conf*100)|round|int }}%"></i></div>
+  {% if aturan %}<div class="mute sm">Merchant dikenali dari daftar (kata kunci "{{ h.kunci_aturan }}"). Persentase di atas adalah peluang model untuk kategori ini.</div>{% endif %}<div class="mute sm">Kemungkinan lain: {% for t in top[1:] %}{{ t[0] }} {{ (t[1]*100)|round|int }}%{{ ', ' if not loop.last }}{% endfor %}</div>
+  {% if rendah %}<div class="warn"><b>Keyakinan rendah.</b> Sistem tidak memaksakan kategori, pilih yang benar di kolom kategori.</div>{% endif %}
+  {% else %}<div class="mute">Deskripsi tidak terbaca, pilih kategori secara manual.</div>{% endif %}</aside>
+  <aside class="card col"><h2>Foto struk</h2><img src="{{ foto }}" alt="Foto struk yang dipindai" style="max-width:100%;border-radius:12px"><details><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600">Teks hasil pembacaan</summary><pre style="white-space:pre-wrap;font-size:12px;margin:0">{{ h.baris|join('\n') }}</pre></details></aside>
+</div></div>
+{% endblock %}
