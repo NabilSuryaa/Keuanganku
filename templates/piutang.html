@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Piutang · Keuanganku{% endblock %}
+{% block content %}
+<div><h1>Piutang</h1><div class="mute sm">Catat uang yang dipinjamkan dan pantau pelunasan.</div></div>
+<div class="card hero"><div class="mute sm">Total piutang yang belum kembali</div><div class="num" style="font-size:36px">{{ total_sisa|rp }}</div></div>
+
+<div class="grid g2">
+  <form class="card col" method="post">
+    <input type="hidden" name="aksi" value="pinjamkan">
+    <h2>Pinjamkan uang</h2>
+    <div><label for="peminjam">Nama peminjam</label><input id="peminjam" name="peminjam" class="in" maxlength="60" required placeholder="Contoh: Andi"></div>
+    <div class="grid g2" style="gap:16px">
+      <div><label for="nominal">Nominal (Rp)</label><input id="nominal" name="nominal" class="in" inputmode="numeric" data-rupiah required></div>
+      <div><label for="rekening_id">Rekening sumber</label><select id="rekening_id" name="rekening_id" class="in" required>{% for r in rekening %}<option value="{{ r.id }}">{{ r.nama }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="grid g2" style="gap:16px">
+      <div><label for="tanggal">Tanggal</label><input id="tanggal" name="tanggal" type="date" class="in" value="{{ today }}" required></div>
+      <div><label for="jatuh_tempo">Jatuh tempo (opsional)</label><input id="jatuh_tempo" name="jatuh_tempo" type="date" class="in"></div>
+    </div>
+    <div><label for="catatan">Catatan (opsional)</label><input id="catatan" name="catatan" class="in" maxlength="200"></div>
+    <div><button class="btn p" type="submit">Catat pinjaman</button></div>
+  </form>
+
+  <div class="card col">
+    <h2>Catat pelunasan</h2>
+    {% if piutang %}
+    <form class="col" method="post">
+      <input type="hidden" name="aksi" value="bayar">
+      <div><label for="piutang_id">Piutang</label><select id="piutang_id" name="piutang_id" class="in" required>{% for item in piutang if not item.lunas %}<option value="{{ item.row.id }}">{{ item.row.peminjam }} · {{ item.sisa|rp }}</option>{% endfor %}</select></div>
+      <div class="grid g2" style="gap:16px">
+        <div><label for="bayar_nominal">Nominal pelunasan (Rp)</label><input id="bayar_nominal" name="nominal" class="in" inputmode="numeric" data-rupiah required></div>
+        <div><label for="bunga">Bunga (opsional)</label><input id="bunga" name="bunga" class="in" inputmode="numeric" data-rupiah value="Rp 0"></div>
+      </div>
+      <div class="grid g2" style="gap:16px">
+        <div><label for="bayar_tanggal">Tanggal</label><input id="bayar_tanggal" name="tanggal" type="date" class="in" value="{{ today }}" required></div>
+        <div><label for="bayar_rekening">Masuk ke rekening</label><select id="bayar_rekening" name="rekening_id" class="in" required>{% for r in rekening %}<option value="{{ r.id }}">{{ r.nama }}</option>{% endfor %}</select></div>
+      </div>
+      <div><button class="btn p" type="submit">Catat pelunasan</button></div>
+    </form>
+    {% else %}
+    <div class="empty"><b>Belum ada piutang aktif</b><span class="mute sm">Tambahkan pinjaman dari formulir di samping.</span></div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid g2" style="margin-top:16px">
+  {% for item in piutang %}
+  <article class="card col">
+    <div class="row">
+      <div><b>{{ item.row.peminjam }}</b><div class="mute xs">{{ item.row.tanggal }}{% if item.row.jatuh_tempo %} · jatuh tempo {{ item.row.jatuh_tempo }}{% endif %}</div></div>
+      <span class="tag {{ 'ok' if item.lunas else 'am' }}">{{ 'Lunas' if item.lunas else 'Belum lunas' }}</span>
+    </div>
+    <div class="grid g3">
+      <div><div class="mute xs">Pinjaman</div><div class="num">{{ item.row.nominal|rp }}</div></div>
+      <div><div class="mute xs">Sudah kembali</div><div class="num">{{ item.dibayar|rp }}</div></div>
+      <div><div class="mute xs">Sisa</div><div class="num">{{ item.sisa|rp }}</div></div>
+    </div>
+    <div class="bar"><i style="width:{{ ((item.dibayar * 100) // item.row.nominal) if item.row.nominal else 0 }}%"></i></div>
+    {% if item.row.catatan %}<div class="mute sm">{{ item.row.catatan }}</div>{% endif %}
+    {% if item.pembayaran %}
+    <div class="col" style="gap:6px">
+      <b class="sm">Riwayat pembayaran</b>
+      {% for bayar in item.pembayaran %}
+      <div class="row sm"><span>{{ bayar.tanggal }}</span><span>{{ bayar.nominal|rp }}{% if bayar.bunga %} + bunga {{ bayar.bunga|rp }}{% endif %}</span></div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <form method="post" action="{{ url_for('piutang_hapus', pid=item.row.id) }}" onsubmit="return confirm('Hapus pinjaman dan semua pembayarannya?')">
+      <button type="submit" class="btn" style="align-self:flex-start">Hapus</button>
+    </form>
+  </article>
+  {% else %}
+  <div class="card empty" style="grid-column:1/-1"><b>Belum ada piutang</b><span class="mute sm">Catat uang yang dipinjamkan orang lain di formulir di atas.</span></div>
+  {% endfor %}
+</div>
+{% endblock %}

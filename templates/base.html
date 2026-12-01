@@ -1,5 +1,5 @@
 {%- macro ic(k) -%}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ {'home':'M3 11l9-8 9 8v9a1 1 0 01-1 1h-5v-6h-6v6H4a1 1 0 01-1-1z','plus':'M12 5v14M5 12h14','list':'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01','wallet':'M3 7h18v12H3zM3 7l2-3h14l2 3M16 13h2','flask':'M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3','target':'M12 21a9 9 0 100-18 9 9 0 000 18zM12 17a5 5 0 100-10 5 5 0 000 10z','pig':'M5 12a7 5 0 0014 0 7 5 0 00-14 0zM17 8l2-2M9 17v3M15 17v3','bell':'M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 01-3.4 0','gear':'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1','scan':'M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2M4 12h16','chart':'M4 20V10M10 20V4M16 20v-8M22 20H2','dots':'M5 12h.01M12 12h.01M19 12h.01'}[k] }}"/></svg>{%- endmacro -%}
-{%- set items = [('dashboard','Dashboard','home'),('tambah','Tambah Transaksi','plus'),('scan','Scan Struk','scan'),('riwayat','Riwayat','list'),('rekening','Rekening','wallet'),('anggaran','Anggaran','target'),('tabungan','Tabungan','pig'),('investasi','Investasi','chart'),('notifikasi','Notifikasi','bell'),('penelitian','Penelitian','flask'),('pengaturan','Pengaturan','gear')] -%}
+{%- set items = [('dashboard','Dashboard','home'),('tambah','Tambah Transaksi','plus'),('scan','Scan Struk','scan'),('riwayat','Riwayat','list'),('rekening','Rekening','wallet'),('piutang','Piutang','wallet'),('anggaran','Anggaran','target'),('tabungan','Tabungan','pig'),('investasi','Investasi','chart'),('notifikasi','Notifikasi','bell'),('penelitian','Penelitian','flask'),('pengaturan','Pengaturan','gear')] -%}
 {%- set mob = [('dashboard','Dashboard','home'),('tambah','Tambah','plus'),('riwayat','Riwayat','list'),('rekening','Rekening','wallet'),('lainnya','Lainnya','dots')] -%}
 {%- set cur = 'scan' if request.endpoint == 'tambah' and request.args.get('mode') == 'scan' else {'edit':'riwayat','rekening_detail':'rekening'}.get(request.endpoint, request.endpoint) -%}
 {%- set curm = 'tambah' if cur == 'scan' else (cur if cur in ['dashboard','tambah','riwayat','rekening'] else 'lainnya') -%}
@@ -10,7 +10,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{% block title %}Keuanganku{% endblock %}</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='20261130-ui-system-8') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='20261201-bubble-drag') }}">
 </head>
 <body>
 <div class="bg" aria-hidden="true"><i class="o1"></i><i class="o2"></i><i class="b1"></i><i class="b2"></i></div>
@@ -27,7 +27,7 @@
 <nav class="mn" aria-label="Menu utama">
   {% for ep, label, k in mob %}<a class="{{ 'on' if curm == ep }}" href="{{ url_for(ep) }}">{{ ic(k) }}<span>{{ label }}</span></a>{% endfor %}
 </nav>
-<script src="{{ url_for('static', filename='app.js', v='20261130-motion-v2') }}" defer></script>
+<script src="{{ url_for('static', filename='app.js', v='20261201-bubble-drag') }}" defer></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

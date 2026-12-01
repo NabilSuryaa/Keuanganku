@@ -6,7 +6,7 @@ body{margin:0;min-height:100vh;font:400 15px/1.5 Inter,-apple-system,"SF Pro Tex
 .bg i{position:absolute;border-radius:50%}
 .bg .o1{width:560px;height:560px;top:-180px;right:-140px;background:radial-gradient(circle at 40% 40%,#8CE6F1,#75AFFF 70%);filter:blur(80px);opacity:.48;animation:ambient-drift-a 16s ease-in-out infinite alternate}
 .bg .o2{width:520px;height:520px;bottom:-200px;left:-160px;background:radial-gradient(circle at 50% 50%,#A9C9FF,#D6E6FF 75%);filter:blur(80px);opacity:.48;animation:ambient-drift-b 21s ease-in-out infinite alternate}
-.bg .b1,.bg .b2{background:radial-gradient(circle at 30% 26%,rgba(255,255,255,.95),rgba(255,255,255,0) 30%),radial-gradient(circle at 62% 70%,rgba(108,122,224,.5),rgba(91,200,232,.3) 72%);border:1px solid rgba(255,255,255,.65);box-shadow:inset 0 0 36px rgba(255,255,255,.4),0 24px 60px rgba(108,122,224,.22);transform:translate3d(var(--drag-x,0px),var(--drag-y,0px),0);transition:box-shadow .2s}
+.bg .b1,.bg .b2{background:radial-gradient(circle at 30% 26%,rgba(255,255,255,.95),rgba(255,255,255,0) 30%),radial-gradient(circle at 62% 70%,rgba(108,122,224,.5),rgba(91,200,232,.3) 72%);border:1px solid rgba(255,255,255,.65);box-shadow:inset 0 0 36px rgba(255,255,255,.4),0 24px 60px rgba(108,122,224,.22);translate:var(--drag-x,0px) var(--drag-y,0px);touch-action:none;transition:box-shadow .2s}
 .bg .b1.dragging,.bg .b2.dragging{box-shadow:inset 0 0 36px rgba(255,255,255,.55),0 28px 72px rgba(54,91,184,.36)}
 .bg .b1{width:170px;height:170px;top:14%;right:9%;animation:glass-float-a 7s ease-in-out infinite alternate}
 .bg .b2{width:230px;height:230px;bottom:9%;left:38%;animation:glass-float-b 9s ease-in-out infinite alternate}
@@ -214,8 +214,8 @@ tbody tr{animation:page-rise .45s cubic-bezier(.2,.7,.25,1) both;animation-delay
 @keyframes ambient-drift-a{from{transform:translate3d(0,0,0)}to{transform:translate3d(-11vw,9vh,0)}}
 @keyframes ambient-drift-b{from{transform:translate3d(0,0,0)}to{transform:translate3d(12vw,-8vh,0)}}
 @keyframes balance-glow{from{transform:scale(.92);opacity:.55}to{transform:scale(1.05);opacity:.9}}
-@keyframes glass-float-a{from{translate:0 -8px}to{translate:10px 14px}}
-@keyframes glass-float-b{from{translate:0 12px}to{translate:-14px -10px}}
+@keyframes glass-float-a{from{transform:translate3d(0,-8px,0)}to{transform:translate3d(10px,14px,0)}}
+@keyframes glass-float-b{from{transform:translate3d(0,12px,0)}to{transform:translate3d(-14px,-10px,0)}}
 @keyframes page-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
 @keyframes bar-rise{from{transform:scaleY(0)}to{transform:scaleY(1)}}
 @keyframes bar-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}

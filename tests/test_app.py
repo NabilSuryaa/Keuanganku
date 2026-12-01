@@ -18,9 +18,56 @@ class T(unittest.TestCase):
         with A.app.app_context(): return {r["id"]: r["saldo"] for r in A.accounts()}
 
     def test_halaman_utama(self):
-        for u in ["/", "/tambah", "/riwayat", "/rekening", "/penelitian", "/rekening/1", "/tidak-ada"]:
+        for u in ["/", "/tambah", "/riwayat", "/rekening", "/lainnya", "/piutang", "/penelitian", "/rekening/1", "/tidak-ada"]:
             self.assertIn(self.c.get(u).status_code, (200, 404), u)
         self.assertEqual(self.c.get("/tidak-ada").status_code, 404)
+        lainnya = self.c.get("/lainnya").get_data(as_text=True)
+        self.assertIn('href="/piutang"', lainnya)
+
+    def test_piutang_dicatat_terpisah_dari_pemasukan_dan_pengeluaran_biasa(self):
+        halaman = self.c.get("/piutang")
+        self.assertEqual(halaman.status_code, 200)
+        self.assertIn(b"Piutang", halaman.data)
+
+        pinjam = self.c.post("/piutang", data={
+            "aksi": "pinjamkan",
+            "peminjam": "Andi",
+            "nominal": "Rp 2.000.000",
+            "tanggal": "2026-12-01",
+            "jatuh_tempo": "2026-12-31",
+            "rekening_id": "1",
+            "catatan": "Untuk renovasi",
+        }, follow_redirects=True)
+        self.assertEqual(pinjam.status_code, 200)
+        self.assertIn(b"Andi", pinjam.data)
+        self.assertEqual(self.saldo()[1], -2000000)
+
+        bayar = self.c.post("/piutang", data={
+            "aksi": "bayar",
+            "piutang_id": "1",
+            "nominal": "Rp 500.000",
+            "bunga": "Rp 50.000",
+            "tanggal": "2026-12-15",
+            "rekening_id": "1",
+        }, follow_redirects=True)
+        self.assertEqual(bayar.status_code, 200)
+        self.assertEqual(self.saldo()[1], -1450000)
+
+        with A.app.app_context():
+            d = A.db()
+            dibayar = d.execute(
+                "SELECT COALESCE(SUM(nominal),0) FROM pembayaran_piutang WHERE piutang_id=1"
+            ).fetchone()[0]
+            sisa = d.execute("SELECT nominal FROM piutang WHERE id=1").fetchone()[0] - dibayar
+            trx = d.execute(
+                "SELECT jenis,kategori,nominal FROM transaksi "
+                "WHERE kategori IN ('Piutang','Pelunasan Piutang','Pemasukan') "
+                "ORDER BY id"
+            ).fetchall()
+        self.assertEqual(sisa, 1500000)
+        self.assertIn(("pengeluaran", "Piutang", 2000000), [tuple(r) for r in trx])
+        self.assertIn(("pemasukan", "Pelunasan Piutang", 500000), [tuple(r) for r in trx])
+        self.assertIn(("pemasukan", "Pemasukan", 50000), [tuple(r) for r in trx])
 
     def test_dashboard_menampilkan_grafik_enam_bulan(self):
         self.add("Gaji", "Rp 1.000.000", "Pemasukan", tgl="2026-10-10", jenis="pemasukan")
@@ -284,8 +331,44 @@ class T(unittest.TestCase):
             self.assertEqual(A.db().execute("SELECT COUNT(*) FROM transaksi").fetchone()[0], 0)
             self.assertEqual(A.db().execute("SELECT COUNT(*) FROM rekening").fetchone()[0], 1)
 
+    def test_backup_bisa_dipulihkan_dari_file(self):
+        import io
+        self.add()
+        backup = self.c.get("/pengaturan/backup")
+        self.assertEqual(backup.status_code, 200)
+        backup_data = backup.data
+        backup.close()
+        self.c.post("/pengaturan/reset", data=dict(konfirmasi="HAPUS"))
+
+        restored = self.c.post(
+            "/pengaturan/backup/pulihkan",
+            data={"backup_file": (io.BytesIO(backup_data), "keuangan-backup.db")},
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertIn(b"Backup berhasil dipulihkan", restored.data)
+        self.assertEqual(self.saldo()[1], -25000)
+
+    def test_backup_tidak_valid_tidak_mengganti_data(self):
+        import io
+        self.add()
+        restored = self.c.post(
+            "/pengaturan/backup/pulihkan",
+            data={"backup_file": (io.BytesIO(b"bukan file database"), "rusak.db")},
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertIn(b"File backup tidak valid", restored.data)
+        self.assertEqual(self.saldo()[1], -25000)
+
     def test_halaman_baru(self):
-        for u in ["/anggaran", "/tabungan", "/notifikasi", "/lainnya", "/pengaturan", "/pengaturan/backup"]: self.assertEqual(self.c.get(u).status_code, 200, u)
+        for u in ["/anggaran", "/tabungan", "/notifikasi", "/lainnya", "/pengaturan", "/pengaturan/backup"]:
+            response = self.c.get(u)
+            self.assertEqual(response.status_code, 200, u)
+            response.close()
+        settings = self.c.get("/pengaturan").get_data(as_text=True)
+        self.assertIn('action="/pengaturan/backup/pulihkan"', settings)
+        self.assertIn("Pulihkan data", settings)
 
     # ---- Scan struk ----
     def png(self, lines=None):

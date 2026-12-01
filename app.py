@@ -1,5 +1,6 @@
 """Keuanganku: aplikasi manajemen keuangan pribadi dengan kategorisasi transaksi otomatis (ML)."""
-import calendar, csv, io, json, math, os, re, sqlite3
+import calendar, csv, io, json, math, os, re, sqlite3, tempfile
+from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -27,7 +28,10 @@ app.config["DB_PATH"] = os.environ.get("KEUANGAN_DB", str(BASE / "keuangan.db"))
 
 MODEL = joblib.load(BASE / "models/model_terbaik.joblib")
 INFO = json.load(open(BASE / "models/model_info.json", encoding="utf-8"))
-CATS = INFO["labels"]
+CATS = list(INFO["labels"])
+for _kategori_piutang in ("Piutang", "Pelunasan Piutang"):
+    if _kategori_piutang not in CATS:
+        CATS.append(_kategori_piutang)
 JENIS_REK = ["Bank", "Tunai", "E-wallet", "Tabungan", "Lainnya"]
 
 SCHEMA = """
@@ -53,6 +57,16 @@ CREATE TABLE IF NOT EXISTS aset(id INTEGER PRIMARY KEY AUTOINCREMENT, jenis TEXT
 CREATE TABLE IF NOT EXISTS trx_investasi(id INTEGER PRIMARY KEY AUTOINCREMENT, aset_id INTEGER NOT NULL REFERENCES aset(id), tipe TEXT NOT NULL CHECK(tipe IN ('beli','jual')), tanggal TEXT NOT NULL,
   unit REAL NOT NULL CHECK(unit > 0), harga REAL NOT NULL CHECK(harga >= 0), biaya INTEGER NOT NULL DEFAULT 0, sumber_input TEXT NOT NULL DEFAULT 'manual', dibuat TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS harga_aset(aset_id INTEGER PRIMARY KEY REFERENCES aset(id) ON DELETE CASCADE, harga REAL, waktu TEXT, sumber TEXT, status TEXT, galat TEXT);
+CREATE TABLE IF NOT EXISTS piutang(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, peminjam TEXT NOT NULL, nominal INTEGER NOT NULL CHECK(nominal > 0),
+  tanggal TEXT NOT NULL, jatuh_tempo TEXT, rekening_id INTEGER NOT NULL REFERENCES rekening(id),
+  catatan TEXT, transaksi_keluar_id INTEGER REFERENCES transaksi(id), dibuat TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS pembayaran_piutang(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, piutang_id INTEGER NOT NULL REFERENCES piutang(id) ON DELETE CASCADE,
+  tanggal TEXT NOT NULL, nominal INTEGER NOT NULL CHECK(nominal > 0),
+  bunga INTEGER NOT NULL DEFAULT 0 CHECK(bunga >= 0), rekening_id INTEGER NOT NULL REFERENCES rekening(id),
+  transaksi_bayar_id INTEGER REFERENCES transaksi(id), transaksi_bunga_id INTEGER REFERENCES transaksi(id),
+  dibuat TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_trx_tgl ON transaksi(tanggal);
 CREATE INDEX IF NOT EXISTS ix_trx_rek ON transaksi(rekening_id);
 """
@@ -334,9 +348,9 @@ def dashboard():
         bulan = date.today().strftime("%Y-%m")
         periode = date.fromisoformat(bulan + "-01")
     q = lambda sql, *a: d.execute(sql, a).fetchone()[0] or 0
-    masuk = q("SELECT SUM(nominal) FROM transaksi WHERE jenis='pemasukan' AND substr(tanggal,1,7)=?", bulan)
-    keluar = q("SELECT SUM(nominal) FROM transaksi WHERE jenis='pengeluaran' AND substr(tanggal,1,7)=?", bulan)
-    kat = d.execute("SELECT kategori, SUM(nominal) total FROM transaksi WHERE jenis='pengeluaran' AND substr(tanggal,1,7)=? GROUP BY kategori ORDER BY total DESC", (bulan,)).fetchall()
+    masuk = q("SELECT SUM(nominal) FROM transaksi WHERE jenis='pemasukan' AND kategori!='Pelunasan Piutang' AND substr(tanggal,1,7)=?", bulan)
+    keluar = q("SELECT SUM(nominal) FROM transaksi WHERE jenis='pengeluaran' AND kategori!='Piutang' AND substr(tanggal,1,7)=?", bulan)
+    kat = d.execute("SELECT kategori, SUM(nominal) total FROM transaksi WHERE jenis='pengeluaran' AND kategori!='Piutang' AND substr(tanggal,1,7)=? GROUP BY kategori ORDER BY total DESC", (bulan,)).fetchall()
     recent = d.execute("SELECT t.*, r.nama rekening FROM transaksi t JOIN rekening r ON r.id=t.rekening_id ORDER BY tanggal DESC, t.id DESC LIMIT 5").fetchall()
     bulan_list = sorted({r[0] for r in d.execute("SELECT DISTINCT substr(tanggal,1,7) FROM transaksi")} | {date.today().strftime("%Y-%m")}, reverse=True)
 
@@ -350,7 +364,10 @@ def dashboard():
             bulan_grafik.append((f"{tahun + 1:04d}-{indeks_dalam_tahun + 1:02d}", tahun + 1, indeks_dalam_tahun))
     hasil_grafik = d.execute(
         "SELECT substr(tanggal,1,7) bulan,jenis,SUM(nominal) total FROM transaksi "
-        "WHERE substr(tanggal,1,7) IN (" + ",".join("?" for _ in bulan_grafik) + ") GROUP BY bulan,jenis",
+        "WHERE substr(tanggal,1,7) IN (" + ",".join("?" for _ in bulan_grafik) + ") "
+        "AND NOT (jenis='pengeluaran' AND kategori='Piutang') "
+        "AND NOT (jenis='pemasukan' AND kategori='Pelunasan Piutang') "
+        "GROUP BY bulan,jenis",
         [item[0] for item in bulan_grafik],
     ).fetchall()
     nilai_grafik = {item[0]: {"masuk": 0, "keluar": 0} for item in bulan_grafik}
@@ -601,6 +618,14 @@ def riwayat_ekspor():
 @app.route("/transaksi/<int:tid>/edit", methods=["GET", "POST"])
 def edit(tid):
     d = db(); t = d.execute("SELECT * FROM transaksi WHERE id=?", (tid,)).fetchone() or abort(404)
+    terkait_piutang = d.execute(
+        "SELECT 1 FROM piutang WHERE transaksi_keluar_id=? "
+        "UNION ALL SELECT 1 FROM pembayaran_piutang WHERE transaksi_bayar_id=? OR transaksi_bunga_id=? LIMIT 1",
+        (tid, tid, tid),
+    ).fetchone()
+    if terkait_piutang:
+        flash("Transaksi piutang dikelola dari menu Piutang agar saldo tetap sinkron.", "error")
+        return redirect(url_for("piutang"))
     if request.method == "POST":
         data, err = baca_form(request.form)
         if err: flash(err, "error")
@@ -613,7 +638,16 @@ def edit(tid):
 
 @app.post("/transaksi/<int:tid>/hapus")
 def hapus(tid):
-    d = db(); d.execute("DELETE FROM transaksi WHERE id=?", (tid,)); d.commit()
+    d = db()
+    terkait_piutang = d.execute(
+        "SELECT 1 FROM piutang WHERE transaksi_keluar_id=? "
+        "UNION ALL SELECT 1 FROM pembayaran_piutang WHERE transaksi_bayar_id=? OR transaksi_bunga_id=? LIMIT 1",
+        (tid, tid, tid),
+    ).fetchone()
+    if terkait_piutang:
+        flash("Transaksi piutang dikelola dari menu Piutang agar saldo tetap sinkron.", "error")
+        return redirect(url_for("piutang"))
+    d.execute("DELETE FROM transaksi WHERE id=?", (tid,)); d.commit()
     flash("Transaksi dihapus. Saldo diperbarui.", "ok"); return redirect(url_for("riwayat"))
 
 
@@ -657,13 +691,127 @@ def rekening_detail(rid):
 @app.post("/rekening/<int:rid>/hapus")
 def rekening_hapus(rid):
     d = db()
-    n = d.execute("SELECT (SELECT COUNT(*) FROM transaksi WHERE rekening_id=?)+(SELECT COUNT(*) FROM transfer WHERE dari_id=? OR ke_id=?)", (rid, rid, rid)).fetchone()[0]
+    n = d.execute(
+        "SELECT (SELECT COUNT(*) FROM transaksi WHERE rekening_id=?)"
+        "+(SELECT COUNT(*) FROM transfer WHERE dari_id=? OR ke_id=?)"
+        "+(SELECT COUNT(*) FROM piutang WHERE rekening_id=?)"
+        "+(SELECT COUNT(*) FROM pembayaran_piutang WHERE rekening_id=?)",
+        (rid, rid, rid, rid, rid),
+    ).fetchone()[0]
     if d.execute("SELECT COUNT(*) FROM rekening").fetchone()[0] <= 1: flash("Minimal harus ada satu rekening.", "error")
     elif n: flash(f"Rekening punya {n} transaksi atau transfer. Hapus atau pindahkan dulu transaksinya.", "error"); return redirect(url_for("rekening_detail", rid=rid))
     else: d.execute("DELETE FROM rekening WHERE id=?", (rid,)); d.commit(); flash("Rekening dihapus.", "ok")
     return redirect(url_for("rekening"))
 
 
+
+
+# ---------------- Piutang ----------------
+@app.route("/piutang", methods=["GET", "POST"])
+def piutang():
+    d = db()
+    if request.method == "POST":
+        aksi = request.form.get("aksi")
+        if aksi == "pinjamkan":
+            peminjam = (request.form.get("peminjam") or "").strip()[:60]
+            nominal = rupiah_int(request.form.get("nominal"))
+            tanggal = valid_date(request.form.get("tanggal")) or date.today().isoformat()
+            jatuh_tempo = valid_date(request.form.get("jatuh_tempo"))
+            rekening_id = request.form.get("rekening_id", type=int)
+            catatan = (request.form.get("catatan") or "").strip()[:200]
+            if not peminjam or nominal <= 0 or not d.execute("SELECT 1 FROM rekening WHERE id=?", (rekening_id,)).fetchone():
+                flash("Nama peminjam, nominal, dan rekening wajib diisi dengan benar.", "error")
+            elif jatuh_tempo and jatuh_tempo < tanggal:
+                flash("Jatuh tempo tidak boleh sebelum tanggal pinjaman.", "error")
+            else:
+                trx_id = d.execute(
+                    "INSERT INTO transaksi(tanggal,jenis,nominal,kategori,deskripsi,rekening_id,sumber_input,dibuat) "
+                    "VALUES(?,?,?,?,?,?,?,?)",
+                    (tanggal, "pengeluaran", nominal, "Piutang", f"Pinjamkan kepada {peminjam}", rekening_id, "piutang", now()),
+                ).lastrowid
+                d.execute(
+                    "INSERT INTO piutang(peminjam,nominal,tanggal,jatuh_tempo,rekening_id,catatan,transaksi_keluar_id,dibuat) "
+                    "VALUES(?,?,?,?,?,?,?,?)",
+                    (peminjam, nominal, tanggal, jatuh_tempo, rekening_id, catatan, trx_id, now()),
+                )
+                d.commit()
+                flash("Pinjaman dicatat. Kas berkurang dan piutang bertambah.", "ok")
+        elif aksi == "bayar":
+            piutang_id = request.form.get("piutang_id", type=int)
+            nominal = rupiah_int(request.form.get("nominal"))
+            bunga = rupiah_int(request.form.get("bunga"))
+            tanggal = valid_date(request.form.get("tanggal")) or date.today().isoformat()
+            rekening_id = request.form.get("rekening_id", type=int)
+            row = d.execute("SELECT * FROM piutang WHERE id=?", (piutang_id,)).fetchone()
+            if not row:
+                flash("Data piutang tidak ditemukan.", "error")
+            elif nominal <= 0 or not d.execute("SELECT 1 FROM rekening WHERE id=?", (rekening_id,)).fetchone():
+                flash("Nominal dan rekening wajib diisi dengan benar.", "error")
+            else:
+                dibayar = d.execute(
+                    "SELECT COALESCE(SUM(nominal),0) FROM pembayaran_piutang WHERE piutang_id=?",
+                    (piutang_id,),
+                ).fetchone()[0]
+                sisa = row["nominal"] - dibayar
+                if nominal > sisa:
+                    flash(f"Nominal pelunasan melebihi sisa piutang sebesar Rp {sisa:,}.".replace(",", "."), "error")
+                else:
+                    bayar_id = d.execute(
+                        "INSERT INTO transaksi(tanggal,jenis,nominal,kategori,deskripsi,rekening_id,sumber_input,dibuat) "
+                        "VALUES(?,?,?,?,?,?,?,?)",
+                        (tanggal, "pemasukan", nominal, "Pelunasan Piutang", f"Pelunasan piutang dari {row['peminjam']}", rekening_id, "piutang", now()),
+                    ).lastrowid
+                    bunga_id = None
+                    if bunga > 0:
+                        bunga_id = d.execute(
+                            "INSERT INTO transaksi(tanggal,jenis,nominal,kategori,deskripsi,rekening_id,sumber_input,dibuat) "
+                            "VALUES(?,?,?,?,?,?,?,?)",
+                            (tanggal, "pemasukan", bunga, "Pemasukan", f"Bunga piutang dari {row['peminjam']}", rekening_id, "piutang", now()),
+                        ).lastrowid
+                    d.execute(
+                        "INSERT INTO pembayaran_piutang(piutang_id,tanggal,nominal,bunga,rekening_id,"
+                        "transaksi_bayar_id,transaksi_bunga_id,dibuat) VALUES(?,?,?,?,?,?,?,?)",
+                        (piutang_id, tanggal, nominal, bunga, rekening_id, bayar_id, bunga_id, now()),
+                    )
+                    d.commit()
+                    flash("Pembayaran piutang dicatat. Kas bertambah sesuai nominal dan bunga.", "ok")
+        return redirect(url_for("piutang"))
+
+    rows = d.execute("SELECT * FROM piutang ORDER BY CASE WHEN jatuh_tempo IS NULL THEN 1 ELSE 0 END, jatuh_tempo, id DESC").fetchall()
+    data = []
+    for row in rows:
+        dibayar = d.execute(
+            "SELECT COALESCE(SUM(nominal),0) FROM pembayaran_piutang WHERE piutang_id=?",
+            (row["id"],),
+        ).fetchone()[0]
+        sisa = row["nominal"] - dibayar
+        pembayaran = d.execute(
+            "SELECT * FROM pembayaran_piutang WHERE piutang_id=? ORDER BY tanggal DESC, id DESC",
+            (row["id"],),
+        ).fetchall()
+        data.append(dict(row=row, dibayar=dibayar, sisa=sisa, lunas=sisa == 0, pembayaran=pembayaran))
+    total_sisa = sum(item["sisa"] for item in data)
+    return render_template("piutang.html", piutang=data, total_sisa=total_sisa, rekening=accounts())
+
+
+@app.post("/piutang/<int:pid>/hapus")
+def piutang_hapus(pid):
+    d = db()
+    row = d.execute("SELECT * FROM piutang WHERE id=?", (pid,)).fetchone() or abort(404)
+    trx_ids = set()
+    if row["transaksi_keluar_id"]:
+        trx_ids.add(row["transaksi_keluar_id"])
+    for bayar in d.execute("SELECT transaksi_bayar_id,transaksi_bunga_id FROM pembayaran_piutang WHERE piutang_id=?", (pid,)).fetchall():
+        if bayar["transaksi_bayar_id"]:
+            trx_ids.add(bayar["transaksi_bayar_id"])
+        if bayar["transaksi_bunga_id"]:
+            trx_ids.add(bayar["transaksi_bunga_id"])
+    d.execute("DELETE FROM piutang WHERE id=?", (pid,))
+    if trx_ids:
+        d.executemany("DELETE FROM transaksi WHERE id=?", [(trx_id,) for trx_id in trx_ids])
+    d.commit()
+    flash("Data piutang dan semua pembayaran terkait dihapus.", "ok")
+    return redirect(url_for("piutang"))
 
 
 # ---------------- Investasi ----------------
@@ -1063,6 +1211,55 @@ def reset():
 def backup():
     from flask import send_file
     db().commit(); return send_file(app.config["DB_PATH"], as_attachment=True, download_name="keuangan-backup.db")
+
+
+@app.post("/pengaturan/backup/pulihkan")
+def backup_restore():
+    request.max_content_length = 50 * 1024 * 1024
+    upload = request.files.get("backup_file")
+    if not upload or not upload.filename:
+        flash("Pilih file backup Keuanganku terlebih dahulu.", "error")
+        return redirect(url_for("pengaturan"))
+
+    required_columns = {
+        "rekening": {"id", "nama", "jenis", "saldo_awal", "utama", "dibuat"},
+        "transaksi": {"id", "tanggal", "jenis", "nominal", "kategori", "deskripsi", "rekening_id", "sumber_input", "dibuat"},
+        "transfer": {"id", "tanggal", "dari_id", "ke_id", "nominal", "catatan", "dibuat"},
+        "log_klasifikasi": {"id", "waktu", "deskripsi", "prediksi", "keyakinan", "kategori_final", "sesuai", "durasi_ms", "sumber_input", "responden", "metode"},
+        "anggaran": {"kategori", "batas"},
+        "target_tabungan": {"id", "nama", "target", "tenggat", "dibuat"},
+        "kontribusi": {"id", "target_id", "tanggal", "jumlah"},
+        "pengaturan": {"kunci", "nilai"},
+        "aset": {"id", "jenis", "kode", "nama", "satuan"},
+        "trx_investasi": {"id", "aset_id", "tipe", "tanggal", "unit", "harga", "biaya", "sumber_input", "dibuat"},
+        "harga_aset": {"aset_id", "harga", "waktu", "sumber", "status", "galat"},
+        "piutang": {"id", "peminjam", "nominal", "tanggal", "jatuh_tempo", "rekening_id", "catatan", "transaksi_keluar_id", "dibuat"},
+        "pembayaran_piutang": {"id", "piutang_id", "tanggal", "nominal", "bunga", "rekening_id", "transaksi_bayar_id", "transaksi_bunga_id", "dibuat"},
+    }
+
+    try:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            backup_path = Path(temp_dir) / "backup.db"
+            upload.save(backup_path)
+            with closing(sqlite3.connect(backup_path)) as source:
+                integrity = source.execute("PRAGMA integrity_check").fetchone()
+                if not integrity or integrity[0] != "ok":
+                    raise ValueError("integrity check failed")
+                for table, expected_columns in required_columns.items():
+                    columns = {row[1] for row in source.execute(f'PRAGMA table_info("{table}")')}
+                    if not expected_columns.issubset(columns):
+                        raise ValueError("missing expected database tables or columns")
+                if source.execute("PRAGMA foreign_key_check").fetchone():
+                    raise ValueError("foreign key check failed")
+                if source.execute("SELECT 1 FROM sqlite_master WHERE type IN ('trigger', 'view') LIMIT 1").fetchone():
+                    raise ValueError("unexpected database objects")
+                source.backup(db())
+                db().commit()
+    except (OSError, sqlite3.Error, ValueError):
+        flash("File backup tidak valid atau tidak kompatibel. Data saat ini tidak diubah.", "error")
+    else:
+        flash("Backup berhasil dipulihkan. Data sebelumnya telah diganti.", "ok")
+    return redirect(url_for("pengaturan"))
 
 
 @app.errorhandler(404)
