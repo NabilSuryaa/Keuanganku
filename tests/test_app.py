@@ -192,6 +192,18 @@ class T(unittest.TestCase):
             j = A.db().execute("SELECT jenis FROM transaksi ORDER BY id").fetchall()
             self.assertEqual([x[0] for x in j], ["pengeluaran", "pemasukan"])
 
+    def test_riwayat_menandai_prediksi_berkeyakinan_rendah(self):
+        self.add(desk="Transaksi perlu dicek", keyakinan="0.4")
+        self.add(desk="Transaksi yakin", keyakinan="0.9")
+
+        halaman = self.c.get("/riwayat").get_data(as_text=True)
+        baris = [row for row in halaman.split('<tr style=')[1:]]
+        ragu = next(row for row in baris if "Transaksi perlu dicek" in row)
+        yakin = next(row for row in baris if "Transaksi yakin" in row)
+        self.assertIn("Perlu dicek", ragu)
+        self.assertIn("Prediksi kategori berkeyakinan rendah", ragu)
+        self.assertNotIn("Perlu dicek", yakin)
+
     def test_koreksi_tercatat(self):
         self.add(kat="Belanja", prediksi="Makanan dan minuman")
         with A.app.app_context():
@@ -330,6 +342,30 @@ class T(unittest.TestCase):
         with A.app.app_context():
             self.assertEqual(A.db().execute("SELECT COUNT(*) FROM transaksi").fetchone()[0], 0)
             self.assertEqual(A.db().execute("SELECT COUNT(*) FROM rekening").fetchone()[0], 1)
+
+    def test_reset_menghapus_transaksi_piutang_dan_pembayarannya(self):
+        self.add()
+        self.c.post("/piutang", data={
+            "aksi": "pinjamkan", "peminjam": "Andi", "nominal": "Rp 2.000.000",
+            "tanggal": "2026-12-01", "jatuh_tempo": "2026-12-31", "rekening_id": "1",
+        })
+        self.c.post("/piutang", data={
+            "aksi": "bayar", "piutang_id": "1", "nominal": "Rp 500.000",
+            "bunga": "Rp 50.000", "tanggal": "2026-12-15", "rekening_id": "1",
+        })
+        self.c.post("/pengaturan", data={"responden_id": "R-001"})
+
+        hasil = self.c.post("/pengaturan/reset", data={"konfirmasi": "HAPUS"}, follow_redirects=True)
+        self.assertIn(b"Semua data dikosongkan", hasil.data)
+        with A.app.app_context():
+            d = A.db()
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM transaksi").fetchone()[0], 0)
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM pembayaran_piutang").fetchone()[0], 0)
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM piutang").fetchone()[0], 0)
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM log_klasifikasi").fetchone()[0], 0)
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM pengaturan").fetchone()[0], 0)
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM rekening").fetchone()[0], 1)
+            self.assertEqual(A.accounts()[0]["saldo"], 0)
 
     def test_backup_bisa_dipulihkan_dari_file(self):
         import io

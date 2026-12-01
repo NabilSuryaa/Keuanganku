@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS transaksi(
   id INTEGER PRIMARY KEY AUTOINCREMENT, tanggal TEXT NOT NULL,
   jenis TEXT NOT NULL CHECK(jenis IN ('pemasukan','pengeluaran')),
   nominal INTEGER NOT NULL CHECK(nominal > 0), kategori TEXT NOT NULL, deskripsi TEXT NOT NULL,
-  rekening_id INTEGER NOT NULL REFERENCES rekening(id), sumber_input TEXT NOT NULL DEFAULT 'manual', dibuat TEXT NOT NULL);
+  rekening_id INTEGER NOT NULL REFERENCES rekening(id), sumber_input TEXT NOT NULL DEFAULT 'manual', dibuat TEXT NOT NULL,
+  keyakinan REAL);
 CREATE TABLE IF NOT EXISTS transfer(
   id INTEGER PRIMARY KEY AUTOINCREMENT, tanggal TEXT NOT NULL, dari_id INTEGER NOT NULL REFERENCES rekening(id),
   ke_id INTEGER NOT NULL REFERENCES rekening(id), nominal INTEGER NOT NULL CHECK(nominal > 0), catatan TEXT, dibuat TEXT NOT NULL);
@@ -103,6 +104,21 @@ def init_db():
     kol = [r[1] for r in c.execute("PRAGMA table_info(log_klasifikasi)")]
     if "responden" not in kol: c.execute("ALTER TABLE log_klasifikasi ADD COLUMN responden TEXT")
     if "metode" not in kol: c.execute("ALTER TABLE log_klasifikasi ADD COLUMN metode TEXT NOT NULL DEFAULT 'model'")
+    kol = [r[1] for r in c.execute("PRAGMA table_info(transaksi)")]
+    if "keyakinan" not in kol:
+        c.execute("ALTER TABLE transaksi ADD COLUMN keyakinan REAL")
+        c.execute(
+            "UPDATE transaksi SET keyakinan=("
+            "SELECT l.keyakinan FROM log_klasifikasi l "
+            "WHERE l.deskripsi=transaksi.deskripsi AND l.kategori_final=transaksi.kategori "
+            "AND l.sumber_input=transaksi.sumber_input "
+            "AND ABS(strftime('%s',l.waktu)-strftime('%s',transaksi.dibuat))<=10 "
+            "ORDER BY ABS(strftime('%s',l.waktu)-strftime('%s',transaksi.dibuat)), l.id DESC LIMIT 1) "
+            "WHERE EXISTS (SELECT 1 FROM log_klasifikasi l "
+            "WHERE l.deskripsi=transaksi.deskripsi AND l.kategori_final=transaksi.kategori "
+            "AND l.sumber_input=transaksi.sumber_input "
+            "AND ABS(strftime('%s',l.waktu)-strftime('%s',transaksi.dibuat))<=10)"
+        )
     c.commit(); c.close()
 
 
@@ -451,8 +467,8 @@ def tambah():
         else:
             d = db(); pred = request.form.get("prediksi", ""); conf = request.form.get("keyakinan", type=float)
             sumber = "scan" if request.form.get("sumber_input") == "scan" else "manual"
-            d.execute("INSERT INTO transaksi(tanggal,jenis,nominal,kategori,deskripsi,rekening_id,sumber_input,dibuat) VALUES(?,?,?,?,?,?,?,?)",
-                      (data["tanggal"], data["jenis"], data["nominal"], data["kategori"], data["deskripsi"], data["rekening_id"], sumber, now()))
+            d.execute("INSERT INTO transaksi(tanggal,jenis,nominal,kategori,deskripsi,rekening_id,sumber_input,dibuat,keyakinan) VALUES(?,?,?,?,?,?,?,?,?)",
+                      (data["tanggal"], data["jenis"], data["nominal"], data["kategori"], data["deskripsi"], data["rekening_id"], sumber, now(), conf if pred in CATS else None))
             if pred in CATS and conf is not None:  # log hanya jika ada prediksi model
                 d.execute("INSERT INTO log_klasifikasi(waktu,deskripsi,prediksi,keyakinan,kategori_final,sesuai,durasi_ms,responden,sumber_input,metode) VALUES(?,?,?,?,?,?,?,?,?,?)",
                           (now(), data["deskripsi"], pred, conf, data["kategori"], int(pred == data["kategori"]), request.form.get("durasi_ms", type=int), get_set("responden_id"), sumber, "aturan" if request.form.get("metode") == "aturan" else "model"))
@@ -1075,8 +1091,8 @@ def scan_simpan():
         for data in transaksi_simpan:
             pred, conf, _ = predict(data["deskripsi"])
             d.execute(
-                "INSERT INTO transaksi(tanggal,jenis,nominal,kategori,deskripsi,rekening_id,sumber_input,dibuat) VALUES(?,?,?,?,?,?,?,?)",
-                (data["tanggal"], data["jenis"], data["nominal"], data["kategori"], data["deskripsi"], data["rekening_id"], "scan", now()),
+                "INSERT INTO transaksi(tanggal,jenis,nominal,kategori,deskripsi,rekening_id,sumber_input,dibuat,keyakinan) VALUES(?,?,?,?,?,?,?,?,?)",
+                (data["tanggal"], data["jenis"], data["nominal"], data["kategori"], data["deskripsi"], data["rekening_id"], "scan", now(), conf),
             )
             d.execute(
                 "INSERT INTO log_klasifikasi(waktu,deskripsi,prediksi,keyakinan,kategori_final,sesuai,durasi_ms,responden,sumber_input,metode) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -1202,8 +1218,14 @@ def pengaturan():
 def reset():
     if request.form.get("konfirmasi") != "HAPUS": flash("Ketik HAPUS untuk mengonfirmasi.", "error"); return redirect(url_for("pengaturan"))
     d = db()
-    for t in ("trx_investasi", "harga_aset", "aset", "kontribusi", "target_tabungan", "anggaran", "log_klasifikasi", "transfer", "transaksi", "rekening"): d.execute(f"DELETE FROM {t}")
-    d.execute("INSERT INTO rekening(nama,jenis,saldo_awal,utama,dibuat) VALUES('Tunai','Tunai',0,1,?)", (now(),)); d.commit()
+    with d:
+        for t in (
+            "pembayaran_piutang", "piutang", "trx_investasi", "harga_aset", "aset",
+            "kontribusi", "target_tabungan", "anggaran", "log_klasifikasi", "transfer",
+            "transaksi", "rekening", "pengaturan",
+        ):
+            d.execute(f"DELETE FROM {t}")
+        d.execute("INSERT INTO rekening(nama,jenis,saldo_awal,utama,dibuat) VALUES('Tunai','Tunai',0,1,?)", (now(),))
     flash("Semua data dikosongkan. Aplikasi siap untuk responden berikutnya.", "ok"); return redirect(url_for("pengaturan"))
 
 
@@ -1255,6 +1277,7 @@ def backup_restore():
                     raise ValueError("unexpected database objects")
                 source.backup(db())
                 db().commit()
+            init_db()
     except (OSError, sqlite3.Error, ValueError):
         flash("File backup tidak valid atau tidak kompatibel. Data saat ini tidak diubah.", "error")
     else:
