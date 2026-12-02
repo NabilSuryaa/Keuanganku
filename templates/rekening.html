@@ -3,7 +3,8 @@
 {% block content %}
 <div><h1>Rekening</h1><div class="mute sm">Kelola saldo dan pindahkan dana antar rekening.</div></div>
 <div class="card hero"><div class="mute sm">Total saldo semua rekening</div><div class="num" style="font-size:36px">{{ total|rp }}</div></div>
-<div class="grid g3">{% for r in rekening %}<div class="card"><div class="row"><a href="{{ url_for('rekening_detail', rid=r.id) }}" style="font:600 16px Inter;color:inherit;text-decoration:none;min-height:44px;display:inline-flex;align-items:center">{{ r.nama }}</a><span class="tag">{{ r.jenis }}{{ ' · utama' if r.utama }}</span></div><div class="mute sm">Saldo</div><div class="num">{{ r.saldo|rp }}</div></div>{% endfor %}</div>
+<div class="mute sm">Rekening hanya bisa dihapus jika tidak memiliki transaksi atau transfer, dan minimal satu rekening harus tersisa.</div>
+<div class="grid g3">{% for r in rekening %}<div class="card"><div class="row"><a href="{{ url_for('rekening_detail', rid=r.id) }}" style="font:600 16px Inter;color:inherit;text-decoration:none;min-height:44px;display:inline-flex;align-items:center">{{ r.nama }}</a><span class="tag">{{ r.jenis }}{{ ' · utama' if r.utama }}</span></div><div class="mute sm">Saldo</div><div class="num">{{ r.saldo|rp }}</div><form method="post" action="{{ url_for('rekening_hapus', rid=r.id) }}" onsubmit="return confirm('Hapus rekening ini? Transaksi dan transfer terkait akan mencegah penghapusan.')"><button class="btn d" type="submit">Hapus rekening</button></form></div>{% endfor %}</div>
 <div class="grid g2">
 <form class="card col" method="post" action="{{ url_for('rekening_tambah') }}"><h2>Tambah rekening</h2>
   <div><label for="nama">Nama rekening</label><input id="nama" name="nama" class="in" maxlength="40" required></div>
