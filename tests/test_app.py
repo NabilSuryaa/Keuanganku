@@ -432,6 +432,7 @@ class T(unittest.TestCase):
         self.assertIn(b"Rp 25.000 dari Rp 100.000", halaman.data)
         self.assertIn(b"Makan di kampus", halaman.data)
         self.assertIn(b'type="month"', halaman.data)
+        self.assertIn(b'id="periode-anggaran" name="bulan" type="month" class="in" value="2026-11" required', halaman.data)
         self.assertIn(b'name="catatan"', halaman.data)
         self.assertIn(b'aria-label="Hapus anggaran Makanan dan minuman bulan 2026-11"', halaman.data)
 

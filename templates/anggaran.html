@@ -26,7 +26,7 @@
 <div class="row mute sm" style="margin-top:6px"><span>{{ a.terpakai|rp }} dari {{ a.batas|rp }}</span><span>{{ a.persen }}%</span></div></div>
 {% else %}<div class="empty mute">Belum ada anggaran. Atur batas untuk kategori pengeluaran di samping.</div>{% endfor %}</section>
 <form class="card col" method="post"><h2>Atur anggaran</h2>
-<input type="hidden" name="bulan" value="{{ bulan }}">
+<div><label for="periode-anggaran">Bulan dan tahun anggaran</label><input id="periode-anggaran" name="bulan" type="month" class="in" value="{{ bulan }}" required></div>
 <div><label for="kategori">Kategori</label><select id="kategori" name="kategori" class="in">{% for c in CATS if c != 'Pemasukan' %}<option>{{ c }}</option>{% endfor %}</select></div>
 <div><label for="batas">Batas bulanan (Rp)</label><input id="batas" name="batas" class="in" inputmode="numeric" data-rupiah required></div>
 <div><label for="catatan">Catatan (opsional)</label><textarea id="catatan" name="catatan" class="in" rows="3" maxlength="500" style="padding:12px 14px;resize:vertical" placeholder="Contoh: kebutuhan rutin bulan ini"></textarea></div>
