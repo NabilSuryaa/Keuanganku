@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS transaksi(
   jenis TEXT NOT NULL CHECK(jenis IN ('pemasukan','pengeluaran')),
   nominal INTEGER NOT NULL CHECK(nominal > 0), kategori TEXT NOT NULL, deskripsi TEXT NOT NULL,
   rekening_id INTEGER NOT NULL REFERENCES rekening(id), sumber_input TEXT NOT NULL DEFAULT 'manual', dibuat TEXT NOT NULL,
-  keyakinan REAL);
+  keyakinan REAL, sudah_dicek INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS transfer(
   id INTEGER PRIMARY KEY AUTOINCREMENT, tanggal TEXT NOT NULL, dari_id INTEGER NOT NULL REFERENCES rekening(id),
   ke_id INTEGER NOT NULL REFERENCES rekening(id), nominal INTEGER NOT NULL CHECK(nominal > 0), catatan TEXT, dibuat TEXT NOT NULL);
@@ -119,6 +119,9 @@ def init_db():
             "AND l.sumber_input=transaksi.sumber_input "
             "AND ABS(strftime('%s',l.waktu)-strftime('%s',transaksi.dibuat))<=10)"
         )
+    kol = [r[1] for r in c.execute("PRAGMA table_info(transaksi)")]
+    if "sudah_dicek" not in kol:
+        c.execute("ALTER TABLE transaksi ADD COLUMN sudah_dicek INTEGER NOT NULL DEFAULT 0")
     c.commit(); c.close()
 
 
@@ -652,6 +655,24 @@ def edit(tid):
     return render_template("edit.html", t=t, rekening=accounts())
 
 
+@app.post("/transaksi/<int:tid>/tandai-dicek")
+def tandai_dicek(tid):
+    d = db()
+    if not d.execute("SELECT 1 FROM transaksi WHERE id=?", (tid,)).fetchone():
+        abort(404)
+    d.execute(
+        "UPDATE transaksi SET sudah_dicek=1 WHERE id=? AND keyakinan<?",
+        (tid, CONF_MIN),
+    )
+    d.commit()
+    filter_riwayat = {
+        k: request.args[k]
+        for k in ("q", "bulan", "kategori", "rekening", "hal")
+        if request.args.get(k)
+    }
+    return redirect(url_for("riwayat", **filter_riwayat))
+
+
 @app.post("/transaksi/<int:tid>/hapus")
 def hapus(tid):
     d = db()
@@ -1154,8 +1175,8 @@ def notifikasi_items():
         elif a["status"] == "mendekati": out.append(("am", f"Anggaran {a['kategori']} mendekati batas", f"{a['persen']}% anggaran sudah terpakai.", "anggaran"))
     for t in status_target():
         if t["tercapai"]: out.append(("ok", f"Target {t['nama']} tercapai", f"Terkumpul {rp(t['terkumpul'])} dari target {rp(t['target'])}.", "tabungan"))
-    n = db().execute("SELECT COUNT(*) FROM log_klasifikasi WHERE keyakinan<? AND substr(waktu,1,10)>=date('now','-7 day')", (CONF_MIN,)).fetchone()[0]
-    if n: out.append(("am", f"{n} transaksi berkeyakinan rendah", "Dalam 7 hari terakhir. Periksa kategorinya di Riwayat.", "riwayat"))
+    n = db().execute("SELECT COUNT(*) FROM transaksi WHERE keyakinan<? AND sudah_dicek=0", (CONF_MIN,)).fetchone()[0]
+    if n: out.append(("am", f"{n} transaksi berkeyakinan rendah", "Periksa kategorinya di Riwayat.", "riwayat"))
     return out
 
 

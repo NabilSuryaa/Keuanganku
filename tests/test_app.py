@@ -204,6 +204,19 @@ class T(unittest.TestCase):
         self.assertIn("Prediksi kategori berkeyakinan rendah", ragu)
         self.assertNotIn("Perlu dicek", yakin)
 
+    def test_menandai_transaksi_sudah_dicek_menghapus_label_dan_notifikasi(self):
+        self.add(desk="Transaksi perlu dicek", keyakinan="0.4", tgl=A.date.today().isoformat())
+        riwayat = self.c.get("/riwayat").get_data(as_text=True)
+        self.assertIn("Perlu dicek", riwayat)
+        self.assertIn("1 transaksi berkeyakinan rendah", self.c.get("/notifikasi").get_data(as_text=True))
+        self.assertIn(">1</span>", riwayat)
+
+        hasil = self.c.post("/transaksi/1/tandai-dicek", follow_redirects=True)
+        self.assertEqual(hasil.status_code, 200)
+        self.assertNotIn("Perlu dicek", hasil.get_data(as_text=True))
+        self.assertNotIn(b"1 transaksi berkeyakinan rendah", self.c.get("/notifikasi").data)
+        self.assertNotIn(b">1</span>", hasil.data)
+
     def test_koreksi_tercatat(self):
         self.add(kat="Belanja", prediksi="Makanan dan minuman")
         with A.app.app_context():
