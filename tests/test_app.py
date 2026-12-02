@@ -109,6 +109,7 @@ class T(unittest.TestCase):
         self.assertLess(teks_halaman.index('id="voice-entry"'), teks_halaman.index('id="scan-struk"'))
         self.assertLess(teks_halaman.index('id="scan-struk"'), form_mulai)
         self.assertIn('name="deskripsi" class="in" maxlength="200" required', teks_halaman)
+        self.assertIn('name="catatan"', teks_halaman)
         self.assertIn(b'action="/scan"', halaman.data)
         self.assertIn(b"voice.js", halaman.data)
         self.assertIn(b"scan.js", halaman.data)
@@ -191,6 +192,52 @@ class T(unittest.TestCase):
             self.assertEqual(tuple(n), (2, 2))
             j = A.db().execute("SELECT jenis FROM transaksi ORDER BY id").fetchall()
             self.assertEqual([x[0] for x in j], ["pengeluaran", "pemasukan"])
+
+    def test_migrasi_menambahkan_catatan_ke_database_lama(self):
+        import sqlite3
+        from contextlib import closing
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "legacy.db"
+            with closing(sqlite3.connect(path)) as d:
+                d.executescript("""
+                    CREATE TABLE rekening(
+                      id INTEGER PRIMARY KEY AUTOINCREMENT, nama TEXT NOT NULL, jenis TEXT NOT NULL,
+                      saldo_awal INTEGER NOT NULL DEFAULT 0, utama INTEGER NOT NULL DEFAULT 0, dibuat TEXT NOT NULL);
+                    CREATE TABLE transaksi(
+                      id INTEGER PRIMARY KEY AUTOINCREMENT, tanggal TEXT NOT NULL,
+                      jenis TEXT NOT NULL CHECK(jenis IN ('pemasukan','pengeluaran')),
+                      nominal INTEGER NOT NULL CHECK(nominal > 0), kategori TEXT NOT NULL, deskripsi TEXT NOT NULL,
+                      rekening_id INTEGER NOT NULL REFERENCES rekening(id), sumber_input TEXT NOT NULL DEFAULT 'manual',
+                      dibuat TEXT NOT NULL, keyakinan REAL);
+                    INSERT INTO rekening(nama,jenis,saldo_awal,utama,dibuat)
+                    VALUES('Tunai','Tunai',0,1,'2026-12-01T00:00:00');
+                    INSERT INTO transaksi(tanggal,jenis,nominal,kategori,deskripsi,rekening_id,dibuat)
+                    VALUES('2026-12-01','pengeluaran',10000,'Belanja','Jajan',1,'2026-12-01T00:00:00');
+                """)
+            old_path = A.app.config["DB_PATH"]
+            A.app.config["DB_PATH"] = str(path)
+            try:
+                A.init_db()
+            finally:
+                A.app.config["DB_PATH"] = old_path
+            with closing(sqlite3.connect(path)) as d:
+                columns = {row[1] for row in d.execute("PRAGMA table_info(transaksi)")}
+                self.assertIn("catatan", columns)
+                self.assertEqual(d.execute("SELECT catatan FROM transaksi WHERE id=1").fetchone()[0], None)
+
+    def test_catatan_opsional_disimpan_ditampilkan_dan_bisa_diedit(self):
+        self.add(desk="Beli buku", catatan="Untuk tugas kuliah")
+        with A.app.app_context():
+            self.assertEqual(A.db().execute("SELECT catatan FROM transaksi WHERE id=1").fetchone()[0], "Untuk tugas kuliah")
+        self.assertIn("Untuk tugas kuliah", self.c.get("/riwayat").get_data(as_text=True))
+
+        hasil = self.c.post("/transaksi/1/edit", data={
+            "deskripsi": "Beli buku", "catatan": "Buku metodologi",
+            "nominal": "25000", "kategori": "Pendidikan",
+            "rekening_id": "1", "tanggal": "2026-11-22", "jenis": "pengeluaran",
+        }, follow_redirects=True)
+        self.assertIn("Buku metodologi", hasil.get_data(as_text=True))
 
     def test_riwayat_menandai_prediksi_berkeyakinan_rendah(self):
         self.add(desk="Transaksi perlu dicek", keyakinan="0.4")
@@ -598,10 +645,10 @@ class T(unittest.TestCase):
 
     def test_scan_alur_setujui(self):
         A.ocr.tersedia = lambda: "tes"; A.ocr.ocr_lines = lambda im: ["INDOMARET", "22/11/2026", "AIR MINERAL 4.500", "TOTAL 23.650"]
-        r = self.kirim(self.png()); self.assertEqual(r.status_code, 200); self.assertIn(b"INDOMARET", r.data); self.assertIn(b'value="4500"', r.data); self.assertIn(b"Rp 23.650", r.data)
-        r = self.c.post("/tambah", data=dict(deskripsi="INDOMARET - air mineral", nominal="Rp 23.650", kategori="Kebutuhan rumah", rekening_id=1, tanggal="2026-11-22", jenis="otomatis", prediksi="Belanja", keyakinan="0.5", sumber_input="scan"), follow_redirects=True)
+        r = self.kirim(self.png()); self.assertEqual(r.status_code, 200); self.assertIn(b"INDOMARET", r.data); self.assertIn(b'value="4500"', r.data); self.assertIn(b"Rp 23.650", r.data); self.assertIn(b'name="catatan"', r.data)
+        r = self.c.post("/tambah", data=dict(deskripsi="INDOMARET - air mineral", catatan="Belanja bulanan", nominal="Rp 23.650", kategori="Kebutuhan rumah", rekening_id=1, tanggal="2026-11-22", jenis="otomatis", prediksi="Belanja", keyakinan="0.5", sumber_input="scan"), follow_redirects=True)
         with A.app.app_context():
-            self.assertEqual(A.db().execute("SELECT sumber_input FROM transaksi").fetchone()[0], "scan")
+            self.assertEqual(tuple(A.db().execute("SELECT sumber_input,catatan FROM transaksi").fetchone()), ("scan", "Belanja bulanan"))
             self.assertEqual(tuple(A.db().execute("SELECT sumber_input, sesuai FROM log_klasifikasi").fetchone()), ("scan", 0))
         self.assertEqual(self.saldo()[1], -23650)
 
@@ -626,6 +673,7 @@ class T(unittest.TestCase):
         self.assertIn(b'value="pemasukan" selected', r.data)
         self.assertIn(b'value="pengeluaran" selected', r.data)
         self.assertIn(b'id="scan-rekening-semua"', r.data)
+        self.assertIn(b'name="catatan"', r.data)
         self.assertIn(b'Pilih rekening</option>', r.data)
         self.assertIn(b"3 rincian terdeteksi", r.data)
 
@@ -679,6 +727,7 @@ class T(unittest.TestCase):
         data = {
             "baris_aktif": ["0", "1"],
             "baris_deskripsi": ["Uang YouTube", "Bayar listrik"],
+            "catatan": "Tagihan dan pemasukan bulan ini",
             "baris_nominal": ["2000000", "150000"],
             "baris_tanggal": ["2026-11-30", "2026-11-30"],
             "baris_jenis": ["pemasukan", "pengeluaran"],
@@ -695,10 +744,10 @@ class T(unittest.TestCase):
         r = self.c.post("/scan/simpan", data=data)
         self.assertEqual(r.status_code, 302)
         with A.app.app_context():
-            rows = A.db().execute("SELECT deskripsi,jenis,nominal,sumber_input FROM transaksi ORDER BY id").fetchall()
+            rows = A.db().execute("SELECT deskripsi,jenis,nominal,sumber_input,catatan FROM transaksi ORDER BY id").fetchall()
             self.assertEqual([tuple(row) for row in rows], [
-                ("Uang YouTube", "pemasukan", 2000000, "scan"),
-                ("Bayar listrik", "pengeluaran", 150000, "scan"),
+                ("Uang YouTube", "pemasukan", 2000000, "scan", "Tagihan dan pemasukan bulan ini"),
+                ("Bayar listrik", "pengeluaran", 150000, "scan", "Tagihan dan pemasukan bulan ini"),
             ])
 
     def test_scan_gabungkan_nominal_dan_admin(self):

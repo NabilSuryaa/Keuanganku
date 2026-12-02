@@ -29,6 +29,7 @@
     </tr>{% endfor %}
     </tbody></table>
   </div>
+  <div><label for="scan-catatan">Catatan (opsional, berlaku untuk rincian yang dipilih)</label><textarea id="scan-catatan" name="catatan" class="in" rows="3" maxlength="500" style="padding:12px 14px;resize:vertical" placeholder="Tambahkan catatan jika perlu"></textarea></div>
   <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="gabungkan" value="1"> Gabungkan semua baris yang dicentang menjadi satu transaksi (nominal dijumlahkan)</label>
   {% if h.total is not none %}<div class="mute sm">Total struk yang terbaca: {{ h.total|rp }}. Total ini hanya pembanding dan tidak ditambahkan sebagai baris transaksi.</div>{% endif %}
   <div style="display:flex;gap:12px;flex-wrap:wrap"><button class="btn p" type="submit">Simpan transaksi terpilih</button><a class="btn" href="{{ url_for('scan') }}">Scan ulang</a></div>
@@ -42,6 +43,7 @@
   {% if h.total is none %}<div class="warn">Total tidak ditemukan. Isi nominal secara manual.</div>{% elif h.total_sumber == 'terbesar' %}<div class="warn">Total diperkirakan dari angka terbesar di struk. Periksa nominalnya.</div>{% endif %}
   {% if not h.tanggal %}<div class="warn">Tanggal tidak terbaca, dipakai tanggal hari ini. Ubah jika perlu.</div>{% endif %}
   <div><label for="desk-scan">Merchant dan deskripsi</label><input id="desk-scan" name="deskripsi" class="in" maxlength="200" required value="{{ h.deskripsi }}"></div>
+  <div><label for="catatan">Catatan (opsional)</label><textarea id="catatan" name="catatan" class="in" rows="3" maxlength="500" style="padding:12px 14px;resize:vertical" placeholder="Tambahkan catatan jika perlu"></textarea></div>
   <div class="grid g2" style="gap:16px">
     <div><label for="nominal">Total (Rp)</label><input id="nominal" name="nominal" class="in" inputmode="numeric" data-rupiah required value="{{ h.total if h.total is not none else '' }}"></div>
     <div><label for="tanggal">Tanggal</label><input id="tanggal" name="tanggal" type="date" class="in" required value="{{ tanggal }}"></div>

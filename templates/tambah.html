@@ -23,6 +23,7 @@
 <form id="form-tambah" method="post" class="card col transaction-form" autocomplete="off">
   <h2>Isi transaksi manual</h2>
   <div><label for="deskripsi">Deskripsi transaksi</label><input id="deskripsi" name="deskripsi" class="in" maxlength="200" required placeholder="Contoh: beli nasi goreng" value="{{ form.get('deskripsi','') }}"></div>
+  <div><label for="catatan">Catatan (opsional)</label><textarea id="catatan" name="catatan" class="in" rows="3" maxlength="500" style="padding:12px 14px;resize:vertical" placeholder="Tambahkan catatan jika perlu">{{ form.get('catatan','') }}</textarea></div>
   <div class="grid g2" style="gap:16px">
     <div><label for="nominal">Nominal (Rp)</label><input id="nominal" name="nominal" class="in" inputmode="numeric" data-rupiah required value="{{ form.get('nominal','') }}"></div>
     <div><label for="rekening_id">Rekening</label><select id="rekening_id" name="rekening_id" class="in" required><option value="" disabled{{ ' selected' if 'rekening_id' in form and not form.get('rekening_id') }}>Pilih rekening</option>{% for r in rekening %}<option value="{{ r.id }}"{{ ' selected' if form.get('rekening_id','')|string == r.id|string }}>{{ r.nama }}</option>{% endfor %}</select></div>

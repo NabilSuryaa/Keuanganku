@@ -4,6 +4,7 @@
 <div><h1>Edit transaksi</h1><div class="mute sm">Ubah data transaksi. Saldo rekening ikut diperbarui.</div></div>
 <form method="post" class="card col" style="max-width:640px">
   <div><label for="deskripsi">Deskripsi transaksi</label><input id="deskripsi" name="deskripsi" class="in" maxlength="200" required value="{{ t.deskripsi }}"></div>
+  <div><label for="catatan">Catatan (opsional)</label><textarea id="catatan" name="catatan" class="in" rows="3" maxlength="500" style="padding:12px 14px;resize:vertical">{{ t.catatan or '' }}</textarea></div>
   <div class="grid g2" style="gap:16px">
     <div><label for="nominal">Nominal (Rp)</label><input id="nominal" name="nominal" class="in" inputmode="numeric" data-rupiah required value="{{ t.nominal }}"></div>
     <div><label for="rekening_id">Rekening</label><select id="rekening_id" name="rekening_id" class="in">{% for r in rekening %}<option value="{{ r.id }}"{{ ' selected' if r.id==t.rekening_id }}>{{ r.nama }}</option>{% endfor %}</select></div>

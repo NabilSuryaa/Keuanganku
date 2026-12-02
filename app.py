@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS transaksi(
   jenis TEXT NOT NULL CHECK(jenis IN ('pemasukan','pengeluaran')),
   nominal INTEGER NOT NULL CHECK(nominal > 0), kategori TEXT NOT NULL, deskripsi TEXT NOT NULL,
   rekening_id INTEGER NOT NULL REFERENCES rekening(id), sumber_input TEXT NOT NULL DEFAULT 'manual', dibuat TEXT NOT NULL,
-  keyakinan REAL, sudah_dicek INTEGER NOT NULL DEFAULT 0);
+  keyakinan REAL, sudah_dicek INTEGER NOT NULL DEFAULT 0, catatan TEXT);
 CREATE TABLE IF NOT EXISTS transfer(
   id INTEGER PRIMARY KEY AUTOINCREMENT, tanggal TEXT NOT NULL, dari_id INTEGER NOT NULL REFERENCES rekening(id),
   ke_id INTEGER NOT NULL REFERENCES rekening(id), nominal INTEGER NOT NULL CHECK(nominal > 0), catatan TEXT, dibuat TEXT NOT NULL);
@@ -141,6 +141,9 @@ def init_db():
     kol = [r[1] for r in c.execute("PRAGMA table_info(transaksi)")]
     if "sudah_dicek" not in kol:
         c.execute("ALTER TABLE transaksi ADD COLUMN sudah_dicek INTEGER NOT NULL DEFAULT 0")
+    kol = [r[1] for r in c.execute("PRAGMA table_info(transaksi)")]
+    if "catatan" not in kol:
+        c.execute("ALTER TABLE transaksi ADD COLUMN catatan TEXT")
     c.commit(); c.close()
 
 
@@ -523,6 +526,7 @@ def baca_form(f):
     tgl = valid_date(f.get("tanggal"))
     kat = f.get("kategori")
     rek = f.get("rekening_id", type=int)
+    catatan = (f.get("catatan") or "").strip()[:500]
     if not desk: return None, "Deskripsi wajib diisi."
     if nom <= 0: return None, "Nominal harus lebih dari 0."
     if not tgl: return None, "Tanggal tidak valid."
@@ -530,7 +534,7 @@ def baca_form(f):
     if not db().execute("SELECT 1 FROM rekening WHERE id=?", (rek,)).fetchone(): return None, "Pilih rekening."
     jenis = f.get("jenis", "otomatis")
     if jenis not in ("pemasukan", "pengeluaran"): jenis = "pemasukan" if kat == "Pemasukan" else "pengeluaran"
-    return dict(deskripsi=desk, nominal=nom, tanggal=tgl, kategori=kat, rekening_id=rek, jenis=jenis), None
+    return dict(deskripsi=desk, nominal=nom, tanggal=tgl, kategori=kat, rekening_id=rek, jenis=jenis, catatan=catatan), None
 
 
 @app.route("/tambah", methods=["GET", "POST"])
@@ -542,8 +546,8 @@ def tambah():
         else:
             d = db(); pred = request.form.get("prediksi", ""); conf = request.form.get("keyakinan", type=float)
             sumber = "scan" if request.form.get("sumber_input") == "scan" else "manual"
-            d.execute("INSERT INTO transaksi(tanggal,jenis,nominal,kategori,deskripsi,rekening_id,sumber_input,dibuat,keyakinan) VALUES(?,?,?,?,?,?,?,?,?)",
-                      (data["tanggal"], data["jenis"], data["nominal"], data["kategori"], data["deskripsi"], data["rekening_id"], sumber, now(), conf if pred in CATS else None))
+            d.execute("INSERT INTO transaksi(tanggal,jenis,nominal,kategori,deskripsi,rekening_id,sumber_input,dibuat,keyakinan,catatan) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      (data["tanggal"], data["jenis"], data["nominal"], data["kategori"], data["deskripsi"], data["rekening_id"], sumber, now(), conf if pred in CATS else None, data["catatan"]))
             if pred in CATS and conf is not None:  # log hanya jika ada prediksi model
                 d.execute("INSERT INTO log_klasifikasi(waktu,deskripsi,prediksi,keyakinan,kategori_final,sesuai,durasi_ms,responden,sumber_input,metode) VALUES(?,?,?,?,?,?,?,?,?,?)",
                           (now(), data["deskripsi"], pred, conf, data["kategori"], int(pred == data["kategori"]), request.form.get("durasi_ms", type=int), get_set("responden_id"), sumber, "aturan" if request.form.get("metode") == "aturan" else "model"))
@@ -721,8 +725,8 @@ def edit(tid):
         data, err = baca_form(request.form)
         if err: flash(err, "error")
         else:
-            d.execute("UPDATE transaksi SET tanggal=?,jenis=?,nominal=?,kategori=?,deskripsi=?,rekening_id=? WHERE id=?",
-                      (data["tanggal"], data["jenis"], data["nominal"], data["kategori"], data["deskripsi"], data["rekening_id"], tid))
+            d.execute("UPDATE transaksi SET tanggal=?,jenis=?,nominal=?,kategori=?,deskripsi=?,rekening_id=?,catatan=? WHERE id=?",
+                      (data["tanggal"], data["jenis"], data["nominal"], data["kategori"], data["deskripsi"], data["rekening_id"], data["catatan"], tid))
             d.commit(); flash("Perubahan tersimpan.", "ok"); return redirect(url_for("riwayat"))
     return render_template("edit.html", t=t, rekening=accounts())
 
@@ -1174,10 +1178,12 @@ def scan_simpan():
 
     active = set(request.form.getlist("baris_aktif"))
     validated = []
+    catatan = (request.form.get("catatan") or "").strip()[:500]
     for i in range(count):
         if str(i) not in active:
             continue
         form = MultiDict({key: values[i] for key, values in fields.items()})
+        form.add("catatan", catatan)
         data, err = baca_form(form)
         if err:
             flash(f"Baris {i + 1}: {err}", "error")
@@ -1206,8 +1212,8 @@ def scan_simpan():
         for data in transaksi_simpan:
             pred, conf, _ = predict(data["deskripsi"])
             d.execute(
-                "INSERT INTO transaksi(tanggal,jenis,nominal,kategori,deskripsi,rekening_id,sumber_input,dibuat,keyakinan) VALUES(?,?,?,?,?,?,?,?,?)",
-                (data["tanggal"], data["jenis"], data["nominal"], data["kategori"], data["deskripsi"], data["rekening_id"], "scan", now(), conf),
+                "INSERT INTO transaksi(tanggal,jenis,nominal,kategori,deskripsi,rekening_id,sumber_input,dibuat,keyakinan,catatan) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (data["tanggal"], data["jenis"], data["nominal"], data["kategori"], data["deskripsi"], data["rekening_id"], "scan", now(), conf, data["catatan"]),
             )
             d.execute(
                 "INSERT INTO log_klasifikasi(waktu,deskripsi,prediksi,keyakinan,kategori_final,sesuai,durasi_ms,responden,sumber_input,metode) VALUES(?,?,?,?,?,?,?,?,?,?)",

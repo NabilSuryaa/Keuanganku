@@ -32,6 +32,7 @@ Proyek ini dikembangkan sebagai bagian dari penelitian pengembangan aplikasi (*R
 | 🤖 Klasifikasi Otomatis | Mengelompokkan transaksi menggunakan SVM |
 | 🎙️ Input Suara | Mengisi draf transaksi dari ucapan bahasa Indonesia; hasil dan kategori tetap bisa diperiksa sebelum disimpan |
 | 📷 Scan Struk | Membaca rincian struk menjadi beberapa baris yang bisa diperiksa, disimpan terpisah, atau digabung menjadi satu transaksi |
+| 📝 Catatan Transaksi | Menambahkan catatan opsional pada transaksi manual, suara, dan scan; catatan tampil di Riwayat |
 | 🏦 Rekening | Mengelola rekening dan saldo |
 | 🔄 Transfer | Mencatat perpindahan saldo antar rekening |
 | 📅 Anggaran | Mengatur batas pengeluaran |
