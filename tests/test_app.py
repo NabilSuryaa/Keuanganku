@@ -244,7 +244,7 @@ class T(unittest.TestCase):
         halaman = self.c.get("/rekening").get_data(as_text=True)
         self.assertIn('action="/rekening/2/hapus"', halaman)
         self.assertIn("Hapus rekening", halaman)
-        self.add(rek=2); r = self.c.post("/rekening/2/hapus", follow_redirects=True); self.assertIn(b"punya 1 transaksi", r.data)
+        self.add(rek=2); r = self.c.post("/rekening/2/hapus", follow_redirects=True); self.assertIn(b"1 data terkait", r.data)
         self.c.post("/rekening/1/hapus"); self.assertNotIn(1, self.saldo())  # rekening kosong boleh dihapus
 
     def test_rekening_terakhir_tidak_bisa_dihapus(self):

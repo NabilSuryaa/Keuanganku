@@ -736,7 +736,7 @@ def rekening_hapus(rid):
         (rid, rid, rid, rid, rid),
     ).fetchone()[0]
     if d.execute("SELECT COUNT(*) FROM rekening").fetchone()[0] <= 1: flash("Minimal harus ada satu rekening.", "error")
-    elif n: flash(f"Rekening punya {n} transaksi atau transfer. Hapus atau pindahkan dulu transaksinya.", "error"); return redirect(url_for("rekening_detail", rid=rid))
+    elif n: flash(f"Rekening memiliki {n} data terkait (transaksi, transfer, atau piutang). Kelola data terkait terlebih dahulu.", "error"); return redirect(url_for("rekening_detail", rid=rid))
     else: d.execute("DELETE FROM rekening WHERE id=?", (rid,)); d.commit(); flash("Rekening dihapus.", "ok")
     return redirect(url_for("rekening"))
 
