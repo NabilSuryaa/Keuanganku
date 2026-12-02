@@ -38,6 +38,7 @@ Proyek ini dikembangkan sebagai bagian dari penelitian pengembangan aplikasi (*R
 | 🎯 Tabungan | Membuat target dan mencatat kontribusi tabungan |
 | 📈 Investasi | Mencatat aset dan aktivitas investasi |
 | 🔔 Notifikasi | Memberikan informasi terkait aktivitas tertentu |
+| ↩️ Undo | Memulihkan data yang dihapus selama 10 detik |
 | 📑 Riwayat | Memfilter catatan transaksi per bulan dan mengekspor rentang tanggal pilihan ke CSV atau Excel |
 | 🧪 Penelitian | Menampilkan informasi dan log klasifikasi untuk kebutuhan evaluasi |
 

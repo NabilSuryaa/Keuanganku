@@ -1,8 +1,9 @@
 """Keuanganku: aplikasi manajemen keuangan pribadi dengan kategorisasi transaksi otomatis (ML)."""
 import calendar, csv, io, json, math, os, re, sqlite3, tempfile
 from contextlib import closing
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import joblib
 from flask import Flask, Response, abort, flash, g, jsonify, redirect, render_template, request, url_for
@@ -68,9 +69,27 @@ CREATE TABLE IF NOT EXISTS pembayaran_piutang(
   bunga INTEGER NOT NULL DEFAULT 0 CHECK(bunga >= 0), rekening_id INTEGER NOT NULL REFERENCES rekening(id),
   transaksi_bayar_id INTEGER REFERENCES transaksi(id), transaksi_bunga_id INTEGER REFERENCES transaksi(id),
   dibuat TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS undo_action(
+  id INTEGER PRIMARY KEY CHECK(id=1), label TEXT NOT NULL, payload TEXT NOT NULL,
+  expires_at TEXT NOT NULL, reset_data INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS ix_trx_tgl ON transaksi(tanggal);
 CREATE INDEX IF NOT EXISTS ix_trx_rek ON transaksi(rekening_id);
 """
+UNDO_TABLES = (
+    "rekening", "transaksi", "transfer", "log_klasifikasi", "anggaran",
+    "target_tabungan", "kontribusi", "pengaturan", "aset", "trx_investasi",
+    "harga_aset", "piutang", "pembayaran_piutang",
+)
+UNDO_RESTORE_ORDER = (
+    "rekening", "transaksi", "transfer", "log_klasifikasi", "anggaran",
+    "target_tabungan", "aset", "trx_investasi", "harga_aset", "pengaturan",
+    "piutang", "kontribusi", "pembayaran_piutang",
+)
+RESET_DELETE_ORDER = (
+    "pembayaran_piutang", "piutang", "trx_investasi", "harga_aset", "aset",
+    "kontribusi", "target_tabungan", "anggaran", "log_klasifikasi", "transfer",
+    "transaksi", "rekening", "pengaturan",
+)
 # Aturan saldo: saldo = saldo awal + pemasukan - pengeluaran + transfer masuk - transfer keluar
 SALDO_SQL = """
 SELECT r.*, r.saldo_awal
@@ -127,6 +146,59 @@ def init_db():
 
 def now(): return datetime.now().isoformat(timespec="seconds")
 def rupiah_int(s): d = re.sub(r"\D", "", str(s or "")); return int(d) if d else 0
+
+
+def snapshot_rows(d, table, where="1=1", params=()):
+    if table not in UNDO_TABLES:
+        raise ValueError("Tabel tidak diizinkan untuk snapshot undo.")
+    return [dict(row) for row in d.execute(f"SELECT * FROM {table} WHERE {where}", params)]
+
+
+def save_undo(d, label, payload, reset_data=False):
+    expires_at = (datetime.now(timezone.utc) + timedelta(seconds=10)).isoformat(timespec="milliseconds")
+    d.execute(
+        "INSERT INTO undo_action(id,label,payload,expires_at,reset_data) VALUES(1,?,?,?,?) "
+        "ON CONFLICT(id) DO UPDATE SET label=excluded.label,payload=excluded.payload,"
+        "expires_at=excluded.expires_at,reset_data=excluded.reset_data",
+        (label, json.dumps(payload), expires_at, int(reset_data)),
+    )
+
+
+def restore_rows(d, payload):
+    for table in UNDO_RESTORE_ORDER:
+        if table not in payload:
+            continue
+        if table not in UNDO_TABLES:
+            raise ValueError("Tabel snapshot undo tidak dikenal.")
+        for row in payload[table]:
+            columns = list(row)
+            if not columns:
+                continue
+            names = ", ".join(f'"{column}"' for column in columns)
+            values = ", ".join("?" for _ in columns)
+            d.execute(
+                f'INSERT INTO "{table}" ({names}) VALUES ({values})',
+                [row[column] for column in columns],
+            )
+
+
+def clear_application_data(d):
+    for table in RESET_DELETE_ORDER:
+        d.execute(f'DELETE FROM "{table}"')
+
+
+def pending_undo():
+    d = db()
+    row = d.execute("SELECT label, expires_at FROM undo_action WHERE id=1").fetchone()
+    if not row:
+        return None
+    expires_at = datetime.fromisoformat(row["expires_at"])
+    seconds_left = math.ceil((expires_at - datetime.now(timezone.utc)).total_seconds())
+    if seconds_left <= 0:
+        d.execute("DELETE FROM undo_action WHERE id=1")
+        d.commit()
+        return None
+    return dict(row, seconds_left=seconds_left)
 
 
 _KATA_ANGKA = {
@@ -676,6 +748,7 @@ def tandai_dicek(tid):
 @app.post("/transaksi/<int:tid>/hapus")
 def hapus(tid):
     d = db()
+    row = d.execute("SELECT * FROM transaksi WHERE id=?", (tid,)).fetchone() or abort(404)
     terkait_piutang = d.execute(
         "SELECT 1 FROM piutang WHERE transaksi_keluar_id=? "
         "UNION ALL SELECT 1 FROM pembayaran_piutang WHERE transaksi_bayar_id=? OR transaksi_bunga_id=? LIMIT 1",
@@ -684,6 +757,7 @@ def hapus(tid):
     if terkait_piutang:
         flash("Transaksi piutang dikelola dari menu Piutang agar saldo tetap sinkron.", "error")
         return redirect(url_for("piutang"))
+    save_undo(d, "Transaksi", {"transaksi": [dict(row)]})
     d.execute("DELETE FROM transaksi WHERE id=?", (tid,)); d.commit()
     flash("Transaksi dihapus. Saldo diperbarui.", "ok"); return redirect(url_for("riwayat"))
 
@@ -728,6 +802,7 @@ def rekening_detail(rid):
 @app.post("/rekening/<int:rid>/hapus")
 def rekening_hapus(rid):
     d = db()
+    row = d.execute("SELECT * FROM rekening WHERE id=?", (rid,)).fetchone() or abort(404)
     n = d.execute(
         "SELECT (SELECT COUNT(*) FROM transaksi WHERE rekening_id=?)"
         "+(SELECT COUNT(*) FROM transfer WHERE dari_id=? OR ke_id=?)"
@@ -737,7 +812,9 @@ def rekening_hapus(rid):
     ).fetchone()[0]
     if d.execute("SELECT COUNT(*) FROM rekening").fetchone()[0] <= 1: flash("Minimal harus ada satu rekening.", "error")
     elif n: flash(f"Rekening memiliki {n} data terkait (transaksi, transfer, atau piutang). Kelola data terkait terlebih dahulu.", "error"); return redirect(url_for("rekening_detail", rid=rid))
-    else: d.execute("DELETE FROM rekening WHERE id=?", (rid,)); d.commit(); flash("Rekening dihapus.", "ok")
+    else:
+        save_undo(d, "Rekening", {"rekening": [dict(row)]})
+        d.execute("DELETE FROM rekening WHERE id=?", (rid,)); d.commit(); flash("Rekening dihapus.", "ok")
     return redirect(url_for("rekening"))
 
 
@@ -835,14 +912,25 @@ def piutang():
 def piutang_hapus(pid):
     d = db()
     row = d.execute("SELECT * FROM piutang WHERE id=?", (pid,)).fetchone() or abort(404)
+    pembayaran = snapshot_rows(d, "pembayaran_piutang", "piutang_id=?", (pid,))
     trx_ids = set()
     if row["transaksi_keluar_id"]:
         trx_ids.add(row["transaksi_keluar_id"])
-    for bayar in d.execute("SELECT transaksi_bayar_id,transaksi_bunga_id FROM pembayaran_piutang WHERE piutang_id=?", (pid,)).fetchall():
+    for bayar in pembayaran:
         if bayar["transaksi_bayar_id"]:
             trx_ids.add(bayar["transaksi_bayar_id"])
         if bayar["transaksi_bunga_id"]:
             trx_ids.add(bayar["transaksi_bunga_id"])
+    payload = {
+        "piutang": [dict(row)],
+        "pembayaran_piutang": pembayaran,
+    }
+    if trx_ids:
+        ids = tuple(trx_ids)
+        payload["transaksi"] = snapshot_rows(
+            d, "transaksi", f"id IN ({','.join('?' for _ in ids)})", ids,
+        )
+    save_undo(d, "Data piutang dan pembayaran", payload)
     d.execute("DELETE FROM piutang WHERE id=?", (pid,))
     if trx_ids:
         d.executemany("DELETE FROM transaksi WHERE id=?", [(trx_id,) for trx_id in trx_ids])
@@ -990,15 +1078,21 @@ def investasi_perbarui():
 
 @app.post("/investasi/transaksi/<int:tid>/hapus")
 def investasi_trx_hapus(tid):
-    r = db().execute("SELECT aset_id FROM trx_investasi WHERE id=?", (tid,)).fetchone() or abort(404)
-    db().execute("DELETE FROM trx_investasi WHERE id=?", (tid,)); db().commit(); flash("Transaksi investasi dihapus.", "ok")
-    return redirect(url_for("investasi_detail", aid=r["aset_id"]))
+    d = db()
+    row = d.execute("SELECT * FROM trx_investasi WHERE id=?", (tid,)).fetchone() or abort(404)
+    save_undo(d, "Transaksi investasi", {"trx_investasi": [dict(row)]})
+    d.execute("DELETE FROM trx_investasi WHERE id=?", (tid,)); d.commit(); flash("Transaksi investasi dihapus.", "ok")
+    return redirect(url_for("investasi_detail", aid=row["aset_id"]))
 
 
 @app.post("/investasi/<int:aid>/hapus")
 def investasi_aset_hapus(aid):
-    if db().execute("SELECT COUNT(*) FROM trx_investasi WHERE aset_id=?", (aid,)).fetchone()[0]: flash("Aset masih punya transaksi. Hapus transaksinya dulu.", "error"); return redirect(url_for("investasi_detail", aid=aid))
-    db().execute("DELETE FROM aset WHERE id=?", (aid,)); db().commit(); flash("Aset dihapus.", "ok"); return redirect(url_for("investasi"))
+    d = db()
+    row = d.execute("SELECT * FROM aset WHERE id=?", (aid,)).fetchone() or abort(404)
+    if d.execute("SELECT COUNT(*) FROM trx_investasi WHERE aset_id=?", (aid,)).fetchone()[0]: flash("Aset masih punya transaksi. Hapus transaksinya dulu.", "error"); return redirect(url_for("investasi_detail", aid=aid))
+    payload = {"aset": [dict(row)], "harga_aset": snapshot_rows(d, "harga_aset", "aset_id=?", (aid,))}
+    save_undo(d, "Aset investasi", payload)
+    d.execute("DELETE FROM aset WHERE id=?", (aid,)); d.commit(); flash("Aset dihapus.", "ok"); return redirect(url_for("investasi"))
 
 
 @app.route("/investasi/scan", methods=["GET", "POST"])
@@ -1186,6 +1280,43 @@ def inject_notif():
     except sqlite3.Error: return {"notif_count": 0}
 
 
+@app.context_processor
+def inject_undo():
+    return {"undo_action": pending_undo()}
+
+
+@app.post("/undo")
+def undo():
+    d = db()
+    row = d.execute("SELECT * FROM undo_action WHERE id=1").fetchone()
+    if not row:
+        flash("Tidak ada penghapusan yang bisa dibatalkan.", "error")
+    elif datetime.fromisoformat(row["expires_at"]) <= datetime.now(timezone.utc):
+        d.execute("DELETE FROM undo_action WHERE id=1")
+        d.commit()
+        flash("Waktu untuk membatalkan penghapusan sudah habis.", "error")
+    else:
+        payload = json.loads(row["payload"])
+        try:
+            with d:
+                if row["reset_data"]:
+                    clear_application_data(d)
+                restore_rows(d, payload)
+                d.execute("DELETE FROM undo_action WHERE id=1")
+        except sqlite3.IntegrityError:
+            d.execute("DELETE FROM undo_action WHERE id=1")
+            d.commit()
+            flash("Undo gagal karena data terkait sudah berubah. Data yang ada tetap aman.", "error")
+        else:
+            flash(f"{row['label']} berhasil dipulihkan.", "ok")
+
+    target = request.form.get("next", "")
+    parsed = urlsplit(target)
+    if not target.startswith("/") or target.startswith("//") or "\\" in target or parsed.scheme or parsed.netloc:
+        target = url_for("dashboard")
+    return redirect(target)
+
+
 @app.route("/anggaran", methods=["GET", "POST"])
 def anggaran():
     if request.method == "POST":
@@ -1194,7 +1325,11 @@ def anggaran():
         else:
             d = db()
             if batas > 0: d.execute("INSERT INTO anggaran(kategori,batas) VALUES(?,?) ON CONFLICT(kategori) DO UPDATE SET batas=excluded.batas", (kat, batas)); flash("Anggaran disimpan.", "ok")
-            else: d.execute("DELETE FROM anggaran WHERE kategori=?", (kat,)); flash("Anggaran dihapus.", "ok")
+            else:
+                row = d.execute("SELECT * FROM anggaran WHERE kategori=?", (kat,)).fetchone()
+                if row:
+                    save_undo(d, "Anggaran", {"anggaran": [dict(row)]})
+                d.execute("DELETE FROM anggaran WHERE kategori=?", (kat,)); flash("Anggaran dihapus.", "ok")
             d.commit(); return redirect(url_for("anggaran"))
     st = status_anggaran()
     return render_template("anggaran.html", st=st, total_batas=sum(a["batas"] for a in st), total_pakai=sum(a["terpakai"] for a in st), bulan=bulan_ini())
@@ -1239,13 +1374,10 @@ def pengaturan():
 def reset():
     if request.form.get("konfirmasi") != "HAPUS": flash("Ketik HAPUS untuk mengonfirmasi.", "error"); return redirect(url_for("pengaturan"))
     d = db()
+    payload = {table: snapshot_rows(d, table) for table in UNDO_TABLES}
     with d:
-        for t in (
-            "pembayaran_piutang", "piutang", "trx_investasi", "harga_aset", "aset",
-            "kontribusi", "target_tabungan", "anggaran", "log_klasifikasi", "transfer",
-            "transaksi", "rekening", "pengaturan",
-        ):
-            d.execute(f"DELETE FROM {t}")
+        save_undo(d, "Semua data", payload, reset_data=True)
+        clear_application_data(d)
         d.execute("INSERT INTO rekening(nama,jenis,saldo_awal,utama,dibuat) VALUES('Tunai','Tunai',0,1,?)", (now(),))
     flash("Semua data dikosongkan. Aplikasi siap untuk responden berikutnya.", "ok"); return redirect(url_for("pengaturan"))
 

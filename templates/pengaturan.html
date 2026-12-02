@@ -10,6 +10,6 @@
 <div class="mute sm">Di perangkat baru, pilih file keuangan-backup.db yang sudah dipindahkan dari perangkat lama. Pemulihan akan mengganti data di perangkat ini.</div>
 <div><label for="backup_file">File backup Keuanganku (.db)</label><input id="backup_file" name="backup_file" type="file" class="in" accept=".db,application/octet-stream" required></div>
 <div><button class="btn p" type="submit">Pulihkan data</button></div></form>
-<form class="card col" method="post" action="{{ url_for('reset') }}"><h2>Kosongkan semua data</h2><div class="warn"><b>Tindakan ini permanen.</b> Semua transaksi, rekening, transfer, piutang, investasi, anggaran, target tabungan, ID responden, dan log dihapus. Unduh backup atau log dari menu Penelitian lebih dulu jika masih dibutuhkan.</div>
+<form class="card col" method="post" action="{{ url_for('reset') }}"><h2>Kosongkan semua data</h2><div class="warn"><b>Semua data akan dihapus.</b> Undo tersedia selama 10 detik; setelah itu penghapusan permanen. Unduh backup atau log dari menu Penelitian lebih dulu jika masih dibutuhkan.</div>
 <div><label for="konfirmasi">Ketik HAPUS untuk mengonfirmasi</label><input id="konfirmasi" name="konfirmasi" class="in" autocomplete="off"></div><div><button class="btn d" type="submit">Kosongkan data</button></div></form></div></div>
 {% endblock %}

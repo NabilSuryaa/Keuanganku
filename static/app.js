@@ -140,3 +140,17 @@
     requestAnimationFrame(animate);
   });
 })();
+
+(function(){
+  const banner=document.querySelector('[data-undo-expires]');
+  if(!banner) return;
+  const expiry=Date.parse(banner.dataset.undoExpires);
+  const countdown=banner.querySelector('[data-undo-countdown]');
+  function update(){
+    const seconds=Math.max(0,Math.ceil((expiry-Date.now())/1000));
+    countdown.textContent=seconds+' dtk';
+    if(seconds===0){banner.remove();clearInterval(timer);}
+  }
+  const timer=setInterval(update,200);
+  update();
+})();

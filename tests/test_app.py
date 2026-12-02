@@ -239,13 +239,39 @@ class T(unittest.TestCase):
         self.assertEqual(self.saldo()[1], -50000)
         self.c.post("/transaksi/1/hapus"); self.assertEqual(self.saldo()[1], 0)
 
+    def test_undo_mengembalikan_transaksi_dan_tersedia_sepuluh_detik(self):
+        self.add()
+        dihapus = self.c.post("/transaksi/1/hapus", follow_redirects=True)
+        self.assertIn(b"Undo", dihapus.data)
+        self.assertIn(b" dtk", dihapus.data)
+        self.assertEqual(self.saldo()[1], 0)
+
+        dipulihkan = self.c.post("/undo", data={"next": "/riwayat"}, follow_redirects=True)
+        self.assertIn(b"berhasil dipulihkan", dipulihkan.data)
+        self.assertEqual(self.saldo()[1], -25000)
+        with A.app.app_context():
+            self.assertEqual(A.db().execute("SELECT COUNT(*) FROM transaksi").fetchone()[0], 1)
+
+    def test_undo_kedaluwarsa_mencegah_pemulihan(self):
+        self.add()
+        self.c.post("/transaksi/1/hapus")
+        with A.app.app_context():
+            A.db().execute("UPDATE undo_action SET expires_at='2000-01-01T00:00:00+00:00'")
+            A.db().commit()
+        hasil = self.c.post("/undo", data={"next": "/riwayat"}, follow_redirects=True)
+        self.assertIn(b"Waktu untuk membatalkan penghapusan sudah habis", hasil.data)
+        with A.app.app_context():
+            self.assertEqual(A.db().execute("SELECT COUNT(*) FROM transaksi").fetchone()[0], 0)
+
     def test_hapus_rekening_dilindungi(self):
         self.c.post("/rekening/tambah", data=dict(nama="BCA", jenis="Bank"))
         halaman = self.c.get("/rekening").get_data(as_text=True)
         self.assertIn('action="/rekening/2/hapus"', halaman)
-        self.assertIn("Hapus rekening", halaman)
+        self.assertIn('class="account-delete"', halaman)
         self.add(rek=2); r = self.c.post("/rekening/2/hapus", follow_redirects=True); self.assertIn(b"1 data terkait", r.data)
-        self.c.post("/rekening/1/hapus"); self.assertNotIn(1, self.saldo())  # rekening kosong boleh dihapus
+        self.c.post("/rekening/1/hapus"); self.assertNotIn(1, self.saldo())
+        self.c.post("/undo", data={"next": "/rekening"})
+        self.assertIn(1, self.saldo())
 
     def test_rekening_terakhir_tidak_bisa_dihapus(self):
         r = self.c.post("/rekening/1/hapus", follow_redirects=True); self.assertIn(b"Minimal harus ada satu rekening", r.data); self.assertIn(1, self.saldo())
@@ -341,6 +367,19 @@ class T(unittest.TestCase):
         self.add(nom="Rp 30.000", tgl=bulan); self.assertIn(b"terlampaui", self.c.get("/notifikasi").data)
         self.c.post("/anggaran", data=dict(kategori="Makanan dan minuman", batas="0"))
         self.assertNotIn(b"terlampaui", self.c.get("/notifikasi").data)
+        self.c.post("/undo", data={"next": "/anggaran"})
+        self.assertIn(b"terlampaui", self.c.get("/notifikasi").data)
+
+    def test_undo_tidak_menimpa_data_baru_yang_bentrok(self):
+        self.c.post("/anggaran", data=dict(kategori="Makanan dan minuman", batas="Rp 100.000"))
+        self.c.post("/anggaran", data=dict(kategori="Makanan dan minuman", batas="0"))
+        self.c.post("/anggaran", data=dict(kategori="Makanan dan minuman", batas="Rp 50.000"))
+        hasil = self.c.post("/undo", data={"next": "/anggaran"}, follow_redirects=True)
+        self.assertIn(b"Undo gagal karena data terkait sudah berubah", hasil.data)
+        self.assertNotIn(b"undo-banner", hasil.data)
+        with A.app.app_context():
+            batas = A.db().execute("SELECT batas FROM anggaran WHERE kategori='Makanan dan minuman'").fetchone()[0]
+        self.assertEqual(batas, 50000)
 
     def test_tabungan_tercapai(self):
         self.c.post("/tabungan", data=dict(aksi="target", nama="Laptop", target="Rp 1.000.000"))
@@ -382,6 +421,36 @@ class T(unittest.TestCase):
             self.assertEqual(d.execute("SELECT COUNT(*) FROM pengaturan").fetchone()[0], 0)
             self.assertEqual(d.execute("SELECT COUNT(*) FROM rekening").fetchone()[0], 1)
             self.assertEqual(A.accounts()[0]["saldo"], 0)
+        dipulihkan = self.c.post("/undo", data={"next": "/pengaturan"}, follow_redirects=True)
+        self.assertIn(b"berhasil dipulihkan", dipulihkan.data)
+        with A.app.app_context():
+            d = A.db()
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM transaksi").fetchone()[0], 4)
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM pembayaran_piutang").fetchone()[0], 1)
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM piutang").fetchone()[0], 1)
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM rekening").fetchone()[0], 1)
+            self.assertEqual(A.get_set("responden_id"), "R-001")
+
+    def test_undo_piutang_memulihkan_pembayaran_dan_transaksi(self):
+        self.c.post("/piutang", data={
+            "aksi": "pinjamkan", "peminjam": "Andi", "nominal": "Rp 2.000.000",
+            "tanggal": "2026-12-01", "jatuh_tempo": "2026-12-31", "rekening_id": "1",
+        })
+        self.c.post("/piutang", data={
+            "aksi": "bayar", "piutang_id": "1", "nominal": "Rp 500.000",
+            "bunga": "Rp 50.000", "tanggal": "2026-12-15", "rekening_id": "1",
+        })
+        self.c.post("/piutang/1/hapus")
+        with A.app.app_context():
+            d = A.db()
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM piutang").fetchone()[0], 0)
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM pembayaran_piutang").fetchone()[0], 0)
+        self.c.post("/undo", data={"next": "/piutang"})
+        with A.app.app_context():
+            d = A.db()
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM piutang").fetchone()[0], 1)
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM pembayaran_piutang").fetchone()[0], 1)
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM transaksi").fetchone()[0], 3)
 
     def test_backup_bisa_dipulihkan_dari_file(self):
         import io
@@ -683,6 +752,29 @@ class T(unittest.TestCase):
         self.assertAlmostEqual(r["persen"], 120000 * 100 / 4630000)
         self.assertIn(b"4.750.000", self.c.get("/investasi").data)
 
+    def test_undo_penghapusan_transaksi_dan_aset_investasi(self):
+        aid = self.aset()
+        self.beli(aid)
+        self.c.post("/investasi/transaksi/1/hapus")
+        with A.app.app_context():
+            self.assertEqual(A.db().execute("SELECT COUNT(*) FROM trx_investasi").fetchone()[0], 0)
+        self.c.post("/undo", data={"next": f"/investasi/{aid}"})
+        with A.app.app_context():
+            self.assertEqual(A.db().execute("SELECT COUNT(*) FROM trx_investasi").fetchone()[0], 1)
+
+        self.c.post(f"/investasi/{aid}/harga", data=dict(harga="9500"))
+        self.c.post("/investasi/transaksi/1/hapus")
+        self.c.post(f"/investasi/{aid}/hapus")
+        with A.app.app_context():
+            d = A.db()
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM aset").fetchone()[0], 0)
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM harga_aset").fetchone()[0], 0)
+        self.c.post("/undo", data={"next": "/investasi"})
+        with A.app.app_context():
+            d = A.db()
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM aset").fetchone()[0], 1)
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM harga_aset").fetchone()[0], 1)
+
     def test_jual_melebihi_dan_validasi(self):
         a = self.aset(); self.beli(a, unit="100")
         self.assertIn("melebihi".encode(), self.beli(a, unit="101", tipe="jual").data)
@@ -766,6 +858,8 @@ class T(unittest.TestCase):
     def test_reset_menghapus_investasi(self):
         a = self.aset(); self.beli(a); self.c.post("/pengaturan/reset", data=dict(konfirmasi="HAPUS"))
         with A.app.app_context(): self.assertEqual(tuple(A.db().execute("SELECT (SELECT COUNT(*) FROM aset),(SELECT COUNT(*) FROM trx_investasi)").fetchone()), (0, 0))
+        self.c.post("/undo", data={"next": "/investasi"})
+        with A.app.app_context(): self.assertEqual(tuple(A.db().execute("SELECT (SELECT COUNT(*) FROM aset),(SELECT COUNT(*) FROM trx_investasi)").fetchone()), (1, 1))
 
 
 if __name__ == "__main__": unittest.main()
