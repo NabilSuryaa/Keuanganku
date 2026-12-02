@@ -35,7 +35,7 @@ Proyek ini dikembangkan sebagai bagian dari penelitian pengembangan aplikasi (*R
 | 📝 Catatan Transaksi | Menambahkan catatan opsional pada transaksi manual, suara, dan scan; catatan tampil di Riwayat |
 | 🏦 Rekening | Mengelola rekening dan saldo |
 | 🔄 Transfer | Mencatat perpindahan saldo antar rekening |
-| 📅 Anggaran | Mengatur batas pengeluaran |
+| 📅 Anggaran | Mengatur batas per kategori untuk bulan dan tahun pilihan, dengan catatan opsional dan Undo saat dihapus |
 | 🎯 Tabungan | Membuat target dan mencatat kontribusi tabungan |
 | 📈 Investasi | Mencatat aset dan aktivitas investasi |
 | 🔔 Notifikasi | Memberikan informasi terkait aktivitas tertentu |

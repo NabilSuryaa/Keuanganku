@@ -417,6 +417,79 @@ class T(unittest.TestCase):
         self.c.post("/undo", data={"next": "/anggaran"})
         self.assertIn(b"terlampaui", self.c.get("/notifikasi").data)
 
+    def test_anggaran_per_bulan_catatan_hapus_dan_undo(self):
+        self.c.post("/anggaran", data={
+            "bulan": "2026-11", "kategori": "Makanan dan minuman",
+            "batas": "Rp 100.000", "catatan": "Makan di kampus",
+        })
+        self.c.post("/anggaran", data={
+            "bulan": "2026-12", "kategori": "Makanan dan minuman",
+            "batas": "Rp 200.000",
+        })
+        self.add(nom="Rp 25.000", tgl="2026-11-15")
+
+        halaman = self.c.get("/anggaran?bulan=2026-11")
+        self.assertIn(b"Rp 25.000 dari Rp 100.000", halaman.data)
+        self.assertIn(b"Makan di kampus", halaman.data)
+        self.assertIn(b'type="month"', halaman.data)
+        self.assertIn(b'name="catatan"', halaman.data)
+        self.assertIn(b'aria-label="Hapus anggaran Makanan dan minuman bulan 2026-11"', halaman.data)
+
+        self.c.post("/anggaran", data={
+            "aksi": "hapus", "bulan": "2026-11",
+            "kategori": "Makanan dan minuman",
+        })
+        with A.app.app_context():
+            november = A.db().execute(
+                "SELECT 1 FROM anggaran WHERE bulan='2026-11' AND kategori='Makanan dan minuman'"
+            ).fetchone()
+            december = A.db().execute(
+                "SELECT batas,catatan FROM anggaran WHERE bulan='2026-12' AND kategori='Makanan dan minuman'"
+            ).fetchone()
+        self.assertIsNone(november)
+        self.assertEqual(tuple(december), (200000, None))
+
+        self.c.post("/undo", data={"next": "/anggaran?bulan=2026-11"})
+        with A.app.app_context():
+            restored = A.db().execute(
+                "SELECT batas,catatan FROM anggaran WHERE bulan='2026-11' AND kategori='Makanan dan minuman'"
+            ).fetchone()
+        self.assertEqual(tuple(restored), (100000, "Makan di kampus"))
+
+    def test_anggaran_menolak_bulan_tidak_valid(self):
+        hasil = self.c.post("/anggaran", data={
+            "bulan": "2026-13", "kategori": "Makanan dan minuman", "batas": "100000",
+        })
+        self.assertIn(b"bulan dan tahun anggaran yang valid", hasil.data)
+        with A.app.app_context():
+            count = A.db().execute("SELECT COUNT(*) FROM anggaran").fetchone()[0]
+        self.assertEqual(count, 0)
+
+    def test_migrasi_anggaran_lama_ke_bulan_berjalan(self):
+        import sqlite3
+        from contextlib import closing
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "legacy-budget.db"
+            with closing(sqlite3.connect(path)) as d:
+                d.execute("CREATE TABLE anggaran(kategori TEXT PRIMARY KEY, batas INTEGER NOT NULL CHECK(batas > 0))")
+                d.execute(
+                    "INSERT INTO anggaran(kategori,batas) VALUES(?,?)",
+                    ("Makanan dan minuman", 750000),
+                )
+                d.commit()
+            old_path = A.app.config["DB_PATH"]
+            A.app.config["DB_PATH"] = str(path)
+            try:
+                A.init_db()
+            finally:
+                A.app.config["DB_PATH"] = old_path
+            with closing(sqlite3.connect(path)) as d:
+                row = d.execute(
+                    "SELECT bulan,kategori,batas,catatan FROM anggaran"
+                ).fetchone()
+        self.assertEqual(row, (A.bulan_ini(), "Makanan dan minuman", 750000, None))
+
     def test_undo_tidak_menimpa_data_baru_yang_bentrok(self):
         self.c.post("/anggaran", data=dict(kategori="Makanan dan minuman", batas="Rp 100.000"))
         self.c.post("/anggaran", data=dict(kategori="Makanan dan minuman", batas="0"))
@@ -425,7 +498,10 @@ class T(unittest.TestCase):
         self.assertIn(b"Undo gagal karena data terkait sudah berubah", hasil.data)
         self.assertNotIn(b"undo-banner", hasil.data)
         with A.app.app_context():
-            batas = A.db().execute("SELECT batas FROM anggaran WHERE kategori='Makanan dan minuman'").fetchone()[0]
+            batas = A.db().execute(
+                "SELECT batas FROM anggaran WHERE bulan=? AND kategori='Makanan dan minuman'",
+                (A.bulan_ini(),),
+            ).fetchone()[0]
         self.assertEqual(batas, 50000)
 
     def test_tabungan_tercapai(self):

@@ -51,7 +51,9 @@ CREATE TABLE IF NOT EXISTS transfer(
 CREATE TABLE IF NOT EXISTS log_klasifikasi(
   id INTEGER PRIMARY KEY AUTOINCREMENT, waktu TEXT NOT NULL, deskripsi TEXT NOT NULL, prediksi TEXT NOT NULL,
   keyakinan REAL NOT NULL, kategori_final TEXT NOT NULL, sesuai INTEGER NOT NULL, durasi_ms INTEGER, sumber_input TEXT NOT NULL DEFAULT 'manual');
-CREATE TABLE IF NOT EXISTS anggaran(kategori TEXT PRIMARY KEY, batas INTEGER NOT NULL CHECK(batas > 0));
+CREATE TABLE IF NOT EXISTS anggaran(
+  bulan TEXT NOT NULL, kategori TEXT NOT NULL, batas INTEGER NOT NULL CHECK(batas > 0),
+  catatan TEXT, PRIMARY KEY(bulan,kategori));
 CREATE TABLE IF NOT EXISTS target_tabungan(id INTEGER PRIMARY KEY AUTOINCREMENT, nama TEXT NOT NULL, target INTEGER NOT NULL CHECK(target > 0), tenggat TEXT, dibuat TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS kontribusi(id INTEGER PRIMARY KEY AUTOINCREMENT, target_id INTEGER NOT NULL REFERENCES target_tabungan(id) ON DELETE CASCADE, tanggal TEXT NOT NULL, jumlah INTEGER NOT NULL CHECK(jumlah > 0));
 CREATE TABLE IF NOT EXISTS pengaturan(kunci TEXT PRIMARY KEY, nilai TEXT);
@@ -144,6 +146,22 @@ def init_db():
     kol = [r[1] for r in c.execute("PRAGMA table_info(transaksi)")]
     if "catatan" not in kol:
         c.execute("ALTER TABLE transaksi ADD COLUMN catatan TEXT")
+    kol = [r[1] for r in c.execute("PRAGMA table_info(anggaran)")]
+    if "bulan" not in kol:
+        bulan_migrasi = date.today().strftime("%Y-%m")
+        c.execute("ALTER TABLE anggaran RENAME TO anggaran_lama")
+        c.execute("""
+            CREATE TABLE anggaran(
+              bulan TEXT NOT NULL, kategori TEXT NOT NULL, batas INTEGER NOT NULL CHECK(batas > 0),
+              catatan TEXT, PRIMARY KEY(bulan,kategori))
+        """)
+        c.execute(
+            "INSERT INTO anggaran(bulan,kategori,batas) SELECT ?,kategori,batas FROM anggaran_lama",
+            (bulan_migrasi,),
+        )
+        c.execute("DROP TABLE anggaran_lama")
+    elif "catatan" not in kol:
+        c.execute("ALTER TABLE anggaran ADD COLUMN catatan TEXT")
     c.commit(); c.close()
 
 
@@ -1254,12 +1272,28 @@ def get_set(k, default=None):
 def bulan_ini(): return date.today().strftime("%Y-%m")
 
 
-def status_anggaran():
-    rows = db().execute("SELECT a.kategori, a.batas, COALESCE((SELECT SUM(nominal) FROM transaksi t WHERE t.jenis='pengeluaran' AND t.kategori=a.kategori AND substr(t.tanggal,1,7)=?),0) AS terpakai FROM anggaran a ORDER BY a.kategori", (bulan_ini(),)).fetchall()
+def valid_month(value):
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}", value):
+        return None
+    try:
+        return date.fromisoformat(value + "-01").strftime("%Y-%m")
+    except ValueError:
+        return None
+
+
+def status_anggaran(bulan=None):
+    bulan = valid_month(bulan) or bulan_ini()
+    rows = db().execute(
+        "SELECT a.kategori, a.batas, a.catatan, "
+        "COALESCE((SELECT SUM(nominal) FROM transaksi t "
+        "WHERE t.jenis='pengeluaran' AND t.kategori=a.kategori AND substr(t.tanggal,1,7)=?),0) AS terpakai "
+        "FROM anggaran a WHERE a.bulan=? ORDER BY a.kategori",
+        (bulan, bulan),
+    ).fetchall()
     out = []
     for r in rows:
         p = round(r["terpakai"] * 100 / r["batas"])
-        out.append(dict(kategori=r["kategori"], batas=r["batas"], terpakai=r["terpakai"], persen=p, status="terlampaui" if p > 100 else "mendekati" if p >= 80 else "aman"))
+        out.append(dict(kategori=r["kategori"], batas=r["batas"], catatan=r["catatan"], terpakai=r["terpakai"], persen=p, status="terlampaui" if p > 100 else "mendekati" if p >= 80 else "aman"))
     return out
 
 
@@ -1325,20 +1359,37 @@ def undo():
 
 @app.route("/anggaran", methods=["GET", "POST"])
 def anggaran():
+    period_data = request.form if request.method == "POST" else request.args
+    requested_bulan = period_data.get("bulan")
+    bulan = valid_month(requested_bulan) or bulan_ini()
     if request.method == "POST":
         kat, batas = request.form.get("kategori"), rupiah_int(request.form.get("batas"))
-        if kat not in CATS or kat == "Pemasukan": flash("Pilih kategori pengeluaran.", "error")
+        aksi = request.form.get("aksi")
+        if requested_bulan is not None and not valid_month(requested_bulan):
+            flash("Pilih bulan dan tahun anggaran yang valid.", "error")
+        elif kat not in CATS or kat == "Pemasukan": flash("Pilih kategori pengeluaran.", "error")
         else:
             d = db()
-            if batas > 0: d.execute("INSERT INTO anggaran(kategori,batas) VALUES(?,?) ON CONFLICT(kategori) DO UPDATE SET batas=excluded.batas", (kat, batas)); flash("Anggaran disimpan.", "ok")
-            else:
-                row = d.execute("SELECT * FROM anggaran WHERE kategori=?", (kat,)).fetchone()
+            if aksi == "hapus" or batas <= 0:
+                row = d.execute("SELECT * FROM anggaran WHERE bulan=? AND kategori=?", (bulan, kat)).fetchone()
                 if row:
                     save_undo(d, "Anggaran", {"anggaran": [dict(row)]})
-                d.execute("DELETE FROM anggaran WHERE kategori=?", (kat,)); flash("Anggaran dihapus.", "ok")
-            d.commit(); return redirect(url_for("anggaran"))
-    st = status_anggaran()
-    return render_template("anggaran.html", st=st, total_batas=sum(a["batas"] for a in st), total_pakai=sum(a["terpakai"] for a in st), bulan=bulan_ini())
+                    d.execute("DELETE FROM anggaran WHERE bulan=? AND kategori=?", (bulan, kat))
+                    flash("Anggaran dihapus.", "ok")
+                else:
+                    flash("Anggaran tidak ditemukan.", "error")
+            else:
+                catatan = (request.form.get("catatan") or "").strip()[:500] or None
+                d.execute(
+                    "INSERT INTO anggaran(bulan,kategori,batas,catatan) VALUES(?,?,?,?) "
+                    "ON CONFLICT(bulan,kategori) DO UPDATE SET batas=excluded.batas,catatan=excluded.catatan",
+                    (bulan, kat, batas, catatan),
+                )
+                flash("Anggaran disimpan.", "ok")
+            d.commit()
+            return redirect(url_for("anggaran", bulan=bulan))
+    st = status_anggaran(bulan)
+    return render_template("anggaran.html", st=st, total_batas=sum(a["batas"] for a in st), total_pakai=sum(a["terpakai"] for a in st), bulan=bulan)
 
 
 @app.route("/tabungan", methods=["GET", "POST"])

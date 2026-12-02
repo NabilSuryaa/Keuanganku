@@ -2,16 +2,34 @@
 {% block title %}Anggaran · Keuanganku{% endblock %}
 {% block content %}
 <div><h1>Anggaran</h1><div class="mute sm">Batas pengeluaran per kategori, bulan {{ bulan }}.</div></div>
+<form method="get" class="row" style="align-items:flex-end;flex-wrap:wrap">
+  <div><label for="filter-bulan">Periode anggaran (bulan dan tahun)</label><input id="filter-bulan" name="bulan" type="month" class="in" value="{{ bulan }}" required></div>
+  <button class="btn" type="submit">Lihat periode</button>
+</form>
 <div class="grid g3"><div class="card"><div class="mute sm">Total anggaran</div><div class="num">{{ total_batas|rp }}</div></div><div class="card"><div class="mute sm">Terpakai</div><div class="num" style="color:var(--pri)">{{ total_pakai|rp }}</div></div><div class="card"><div class="mute sm">Sisa</div><div class="num">{{ (total_batas-total_pakai)|rp }}</div></div></div>
 <div class="grid gm">
 <section class="card col" aria-labelledby="h1a"><h2 id="h1a">Anggaran per kategori</h2>
-{% for a in st %}<div><div class="row" style="margin-bottom:6px"><b>{{ a.kategori }}</b><span class="tag {{ {'aman':'ok','mendekati':'am','terlampaui':'no'}[a.status] }}">{{ {'aman':'Aman','mendekati':'Mendekati batas','terlampaui':'Terlampaui'}[a.status] }}</span></div>
+{% for a in st %}<div>
+<div class="row" style="margin-bottom:6px">
+  <div><b>{{ a.kategori }}</b>{% if a.catatan %}<div class="mute xs">{{ a.catatan }}</div>{% endif %}</div>
+  <div class="row" style="gap:8px">
+    <span class="tag {{ {'aman':'ok','mendekati':'am','terlampaui':'no'}[a.status] }}">{{ {'aman':'Aman','mendekati':'Mendekati batas','terlampaui':'Terlampaui'}[a.status] }}</span>
+    <form method="post" onsubmit="return confirm('Hapus anggaran {{ a.kategori }} untuk {{ bulan }}? Undo tersedia selama 10 detik.')">
+      <input type="hidden" name="aksi" value="hapus">
+      <input type="hidden" name="bulan" value="{{ bulan }}">
+      <input type="hidden" name="kategori" value="{{ a.kategori }}">
+      <button class="account-delete" type="submit" title="Hapus anggaran" aria-label="Hapus anggaran {{ a.kategori }} bulan {{ bulan }}">×</button>
+    </form>
+  </div>
+</div>
 <div class="bar"><i style="width:{{ [a.persen,100]|min }}%;{{ 'background:#F59E0B' if a.status=='mendekati' else 'background:#BE123C' if a.status=='terlampaui' }}"></i></div>
 <div class="row mute sm" style="margin-top:6px"><span>{{ a.terpakai|rp }} dari {{ a.batas|rp }}</span><span>{{ a.persen }}%</span></div></div>
 {% else %}<div class="empty mute">Belum ada anggaran. Atur batas untuk kategori pengeluaran di samping.</div>{% endfor %}</section>
 <form class="card col" method="post"><h2>Atur anggaran</h2>
+<input type="hidden" name="bulan" value="{{ bulan }}">
 <div><label for="kategori">Kategori</label><select id="kategori" name="kategori" class="in">{% for c in CATS if c != 'Pemasukan' %}<option>{{ c }}</option>{% endfor %}</select></div>
 <div><label for="batas">Batas bulanan (Rp)</label><input id="batas" name="batas" class="in" inputmode="numeric" data-rupiah required></div>
-<div class="mute xs">Isi 0 untuk menghapus anggaran kategori itu. Peringatan muncul mulai 80% terpakai.</div>
+<div><label for="catatan">Catatan (opsional)</label><textarea id="catatan" name="catatan" class="in" rows="3" maxlength="500" style="padding:12px 14px;resize:vertical" placeholder="Contoh: kebutuhan rutin bulan ini"></textarea></div>
+<div class="mute xs">Peringatan muncul mulai 80% terpakai. Hapus anggaran dengan tombol ×; Undo tersedia selama 10 detik.</div>
 <div><button class="btn p" type="submit">Simpan anggaran</button></div></form></div>
 {% endblock %}
